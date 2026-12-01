@@ -5,3 +5,5 @@ Deploy product packaging brand palette
 Deploy reference-inspired homepage layout
 
 Deploy approved photo-led homepage and verify WebP assets
+
+Connect and preserve manually uploaded HD photos
