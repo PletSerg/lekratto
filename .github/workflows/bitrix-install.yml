@@ -38,7 +38,19 @@ jobs:
           root=/home/c/ct84415/lekratto/public_html
           test -d "$root" && test -w "$root"
           test ! -L "$root"
-          if [ -n "$(find "$root" -mindepth 1 -maxdepth 1 -print -quit)" ]; then echo "Non-empty document root: refusing installation"; exit 1; fi
+          if [ -n "$(find "$root" -mindepth 1 -maxdepth 1 ! -name index.htm ! -name cgi-bin -print -quit)" ]; then echo "Unexpected document root entries: refusing preparation"; exit 1; fi
+          test -d "$root/cgi-bin" && test ! -L "$root/cgi-bin"
+          test -f "$root/index.htm" && test ! -L "$root/index.htm"
+          test "$(stat -c %s "$root/index.htm")" -le 1048576
+          echo "index.htm size: $(stat -c %s "$root/index.htm") bytes"
+          if grep -Eiq 'timeweb|таймвеб' "$root/index.htm"; then echo "Timeweb branding detected"; else echo "No Timeweb branding: manual review required"; exit 1; fi
+          if grep -Eiq 'домен|хостинг|сайт|domain|hosting|website' "$root/index.htm"; then echo "Hosting-related text detected"; else echo "Placeholder not recognized: manual review required"; exit 1; fi
+          backup=$(mktemp -d /home/c/ct84415/lekratto/.pre-bitrix-backup.XXXXXX)
+          cp -p -- "$root/index.htm" "$backup/index.htm"
+          chmod 600 "$backup/index.htm"
+          cmp -s "$root/index.htm" "$backup/index.htm"
+          echo "Verified backup: $backup/index.htm"
+          echo "Original index.htm and cgi-bin preserved"
           php -r 'exit(version_compare(PHP_VERSION,"8.2.0",">=")?0:1);'
           stage=$(mktemp -d /home/c/ct84415/lekratto/.bitrix-stage.XXXXXX)
           trap 'rm -rf "$stage"' EXIT
@@ -46,5 +58,7 @@ jobs:
           test -s "$stage/bitrixsetup.php"
           php -l "$stage/bitrixsetup.php"
           trap - EXIT
-          echo "Installer staged outside web root. No public installer exposed."
+          echo "Installer staged: $stage/bitrixsetup.php"
+          sha256sum "$stage/bitrixsetup.php"
+          echo "No public installer exposed; original site files unchanged."
           REMOTE
