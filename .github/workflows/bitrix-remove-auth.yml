@@ -1,0 +1,65 @@
+name: Remove temporary installer authentication
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/bitrix-remove-auth.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lekratto-server
+  cancel-in-progress: false
+jobs:
+  remove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Remove only project-created Basic Auth
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
+            [[ -n "${!name}" ]] || { echo "::error::Missing $name"; exit 1; }
+          done
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -eu
+          umask 077
+          root=/home/c/ct84415/lekratto/public_html
+          auth=/home/c/ct84415/lekratto/.bitrix-install-htpasswd
+          test -d "$root" && test ! -L "$root"
+          test -f "$root/.htaccess" && test ! -L "$root/.htaccess"
+          expected=$(mktemp)
+          trap 'rm -f "$expected"' EXIT
+          cat > "$expected" <<'HTACCESS'
+          AuthType Basic
+          AuthName "Lekratto installation"
+          AuthUserFile /home/c/ct84415/lekratto/.bitrix-install-htpasswd
+          Require valid-user
+          HTACCESS
+          cmp -s "$expected" "$root/.htaccess" || { echo "Unexpected .htaccess contents; refusing to modify"; exit 1; }
+          backup=$(mktemp -d /home/c/ct84415/lekratto/.auth-removal-backup.XXXXXX)
+          cp -p "$root/.htaccess" "$backup/htaccess"
+          if [ -f "$auth" ] && [ ! -L "$auth" ]; then cp -p "$auth" "$backup/htpasswd"; chmod 600 "$backup/htpasswd"; fi
+          rm -- "$root/.htaccess"
+          echo "Temporary Basic Auth removed; configuration backed up outside web root"
+          REMOTE
+          base=https://lekratto.webtm.ru
+          code=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code}' "$base/bitrixsetup.php")
+          echo "Installer HTTPS status: $code"
+          [[ "$code" == 200 ]] || { echo "::error::Unexpected installer status"; exit 1; }
+          http=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code} %{redirect_url}' "http://lekratto.webtm.ru/bitrixsetup.php")
+          case "$http" in
+            "301 $base/bitrixsetup.php"|"302 $base/bitrixsetup.php"|"307 $base/bitrixsetup.php"|"308 $base/bitrixsetup.php") echo "HTTPS redirect confirmed";;
+            *) echo "::error::Unexpected HTTP redirect"; exit 1;;
+          esac
