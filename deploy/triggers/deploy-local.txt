@@ -1,3 +1,5 @@
 Initial template preview deployment
 
 Deploy product packaging brand palette
+
+Deploy reference-inspired homepage layout
