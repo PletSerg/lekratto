@@ -1,0 +1,1 @@
+Publish installer only after HTTPS and authentication checks
