@@ -1,1 +1,3 @@
 Publish installer only after HTTPS and authentication checks
+
+Retry after installation password update
