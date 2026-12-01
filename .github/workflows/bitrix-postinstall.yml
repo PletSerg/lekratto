@@ -1,0 +1,61 @@
+name: Bitrix post-install check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/bitrix-postinstall.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lekratto-server
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify CMS and remove verified staged installer
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then echo "::error::Missing $name"; exit 1; fi
+          done
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -eu
+          root=/home/c/ct84415/lekratto/public_html
+          test -d "$root" || { echo "Document root missing"; exit 1; }
+          test -w "$root" || { echo "Document root not writable"; exit 1; }
+          echo "Document root exists and is writable"
+          test -f "$root/bitrix/modules/main/include/prolog_before.php" || { echo "Bitrix core missing"; exit 1; }
+          test -f "$root/bitrix/.settings.php" || { echo "Bitrix configuration missing"; exit 1; }
+          test -f "$root/bitrix/admin/index.php" || { echo "Admin entry missing"; exit 1; }
+          echo "Bitrix core, configuration and admin entry present"
+          stage=/home/c/ct84415/lekratto/.bitrix-stage.YQwZlq/bitrixsetup.php
+          if [ -e "$root/bitrixsetup.php" ] || [ -L "$root/bitrixsetup.php" ]; then
+            test -f "$root/bitrixsetup.php" && test ! -L "$root/bitrixsetup.php" && cmp -s "$root/bitrixsetup.php" "$stage" || { echo "Installer differs from staged original; manual review required"; exit 1; }
+            rm -- "$root/bitrixsetup.php"
+            echo "Verified original installer removed"
+          else echo "Original installer already absent"; fi
+          for name in bitrixsetup.php restore.php bitrix.tar.gz bitrix.zip; do
+            if [ -e "$root/$name" ]; then echo "WARNING: remaining installation file: $name"; fi
+          done
+          if [ -e "$root/index.htm" ]; then echo "WARNING: original hosting placeholder still present"; fi
+          if [ -d "$root/local" ]; then echo "Local directory exists"; else echo "Local directory not yet created"; fi
+          REMOTE
+          base=https://lekratto.webtm.ru
+          for path in / /bitrix/admin/ /bitrixsetup.php; do
+            code=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code}' "$base$path")
+            echo "$path HTTP $code"
+          done
