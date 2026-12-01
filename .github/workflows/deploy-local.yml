@@ -1,0 +1,91 @@
+name: Deploy Lekratto local
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/deploy-local.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lekratto-server
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate PHP and JavaScript
+        run: |
+          set -euo pipefail
+          find local/templates/lekratto local/lekratto-preview -name '*.php' -print0 | xargs -0 -n1 php -l
+          node --check local/templates/lekratto/assets/store.js
+      - name: Deploy only owned directories with backup
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
+            [[ -n "${!name}" ]] || { echo "::error::Missing $name"; exit 1; }
+          done
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          remote() { ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" "$@"; }
+          stage=$(remote 'umask 077; mktemp -d /home/c/ct84415/lekratto/.local-deploy.XXXXXX')
+          [[ "$stage" =~ ^/home/c/ct84415/lekratto/\.local-deploy\.[a-zA-Z0-9]+$ ]]
+          trap 'remote "rm -rf -- '\''$stage'\''" || true; rm -rf "$dir"' EXIT
+          tar -C local -czf - templates/lekratto lekratto-preview | remote "tar -xzf - -C '$stage'"
+          remote "bash -s -- '$stage'" <<'REMOTE'
+          set -eu
+          umask 022
+          stage=$1
+          root=/home/c/ct84415/lekratto/public_html
+          test -f "$root/bitrix/modules/main/include/prolog_before.php"
+          test ! -L "$root" && test ! -L "$root/local" && test ! -L "$root/local/templates"
+          mkdir -p "$root/local/templates"
+          for p in templates/lekratto lekratto-preview; do
+            test -d "$stage/$p"
+            test ! -L "$root/local/$p"
+            if [ -e "$root/local/$p" ]; then
+              test -d "$root/local/$p"
+              test -f "$root/local/$p/.lekratto-managed" || { echo "Unmanaged target exists: $p"; exit 1; }
+            fi
+          done
+          backup=$(mktemp -d /home/c/ct84415/lekratto/.local-backup.XXXXXX)
+          mkdir -p "$backup/templates"
+          for p in templates/lekratto lekratto-preview; do
+            if [ -d "$root/local/$p" ]; then cp -a "$root/local/$p" "$backup/$p"; fi
+          done
+          for p in templates/lekratto lekratto-preview; do
+            touch "$stage/$p/.lekratto-managed"
+            find "$stage/$p" -type d -exec chmod 755 {} +
+            find "$stage/$p" -type f -exec chmod 644 {} +
+          done
+          rollback() {
+            for p in templates/lekratto lekratto-preview; do
+              if [ -f "$root/local/$p/.lekratto-managed" ]; then rm -rf -- "$root/local/$p"; fi
+              if [ -d "$backup/$p" ]; then cp -a "$backup/$p" "$root/local/$p"; fi
+            done
+          }
+          trap 'rollback' ERR
+          for p in templates/lekratto lekratto-preview; do
+            if [ -d "$root/local/$p" ]; then rm -rf -- "$root/local/$p"; fi
+            mv "$stage/$p" "$root/local/$p"
+          done
+          trap - ERR
+          echo "Local deployment complete; backup stored outside web root"
+          REMOTE
+          base=https://lekratto.webtm.ru
+          curl -fsS --max-time 25 "$base/local/lekratto-preview/" -o "$dir/preview"
+          grep -q 'Предпросмотр шаблона' "$dir/preview"
+          curl -fsS --max-time 25 "$base/local/templates/lekratto/template_styles.css" -o /dev/null
+          curl -fsS --max-time 25 "$base/local/templates/lekratto/assets/store.js" -o /dev/null
+          echo "Preview, CSS and JavaScript verified"
