@@ -44,5 +44,7 @@ jobs:
           if command -v mysql >/dev/null; then mysql --version; else echo "MySQL client unavailable"; fi
           df -Pk "$root" | awk 'NR==2 {print "Available KiB: "$4}'
           if [ -e "$root/bitrix" ] || [ -e "$root/index.php" ]; then echo "Existing site detected; installation blocked"; elif [ -n "$(find "$root" -mindepth 1 -maxdepth 1 -print -quit)" ]; then echo "Document root not empty; installation blocked"; else echo "Document root empty"; fi
+          echo "Top-level entries (names and types only):"
+          find "$root" -mindepth 1 -maxdepth 1 -printf '%y %f\n' | LC_ALL=C sort | head -n 100
           command -v curl >/dev/null && curl -fsSLI --max-time 25 https://www.1c-bitrix.ru/download/scripts/bitrixsetup.php >/dev/null && echo "Installer reachable"
           REMOTE
