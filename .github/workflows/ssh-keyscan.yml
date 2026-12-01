@@ -1,0 +1,28 @@
+name: SSH host key discovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/ssh-keyscan.txt']
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Discover public host keys
+        shell: bash
+        run: |
+          set -euo pipefail
+          host=vh458.timeweb.ru
+          echo "DNS IPv4:"
+          getent ahostsv4 "$host" | awk '{print $1}' | sort -u
+          keys=$(mktemp)
+          trap 'rm -f "$keys"' EXIT
+          ssh-keyscan -4 -T 15 -p 22 -t ed25519,ecdsa,rsa "$host" > "$keys"
+          test -s "$keys" || { echo "::error::No host keys returned"; exit 1; }
+          echo "UNVERIFIED candidate known_hosts records:"
+          cat "$keys"
+          echo "SHA256 fingerprints (verify independently with Timeweb):"
+          ssh-keygen -l -E sha256 -f "$keys"
