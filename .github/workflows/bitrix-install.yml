@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: lacrema-server
+  group: lekratto-server
   cancel-in-progress: false
 jobs:
   prepare:
