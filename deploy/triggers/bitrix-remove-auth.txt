@@ -1,0 +1,1 @@
+Remove temporary Basic Auth as requested
