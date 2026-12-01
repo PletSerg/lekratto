@@ -1,0 +1,50 @@
+name: Bitrix installer preparation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/bitrix-install.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lacrema-server
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Stage installer outside web root
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then echo "::error::Missing $name"; exit 1; fi
+          done
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -eu
+          umask 077
+          root=/home/c/ct84415/lekratto/public_html
+          test -d "$root" && test -w "$root"
+          test ! -L "$root"
+          if [ -n "$(find "$root" -mindepth 1 -maxdepth 1 -print -quit)" ]; then echo "Non-empty document root: refusing installation"; exit 1; fi
+          php -r 'exit(version_compare(PHP_VERSION,"8.2.0",">=")?0:1);'
+          stage=$(mktemp -d /home/c/ct84415/lekratto/.bitrix-stage.XXXXXX)
+          trap 'rm -rf "$stage"' EXIT
+          curl --proto '=https' --proto-redir '=https' -fsSL --max-time 60 https://www.1c-bitrix.ru/download/scripts/bitrixsetup.php -o "$stage/bitrixsetup.php"
+          test -s "$stage/bitrixsetup.php"
+          php -l "$stage/bitrixsetup.php"
+          trap - EXIT
+          echo "Installer staged outside web root. No public installer exposed."
+          REMOTE
