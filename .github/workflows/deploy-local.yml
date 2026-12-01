@@ -64,6 +64,18 @@ jobs:
           for p in templates/lekratto lekratto-preview; do
             if [ -d "$root/local/$p" ]; then cp -a "$root/local/$p" "$backup/$p"; fi
           done
+          # Preserve manually uploaded HD assets before replacing managed directories.
+          photos="$root/local/templates/lekratto/assets/photos"
+          target="$stage/templates/lekratto/assets/photos"
+          test -d "$photos" && test ! -L "$photos"
+          test ! -L "$root/local/templates/lekratto/assets"
+          for asset in hero-hd.webp care-hd.webp; do
+            test -f "$photos/$asset" && test ! -L "$photos/$asset" || { echo "Missing required HD asset: $asset"; exit 1; }
+            php -r '$i=getimagesize($argv[1]); if (!$i || $i[2]!==IMAGETYPE_WEBP || $i[0]<1000 || $i[1]<500) exit(1); echo basename($argv[1])." ".$i[0]."x".$i[1].PHP_EOL;' "$photos/$asset"
+            cp -- "$photos/$asset" "$target/$asset"
+            cmp -s "$photos/$asset" "$target/$asset"
+          done
+          echo "HD assets validated and preserved in staging"
           for p in templates/lekratto lekratto-preview; do
             touch "$stage/$p/.lekratto-managed"
             find "$stage/$p" -type d -exec chmod 755 {} +
@@ -91,5 +103,13 @@ jobs:
           for asset in hero categories products; do
             curl -fsS --max-time 25 "$base/local/templates/lekratto/assets/photos/$asset.webp" -o "$dir/$asset.webp"
             cmp "$dir/$asset.webp" "local/templates/lekratto/assets/photos/$asset.webp"
+          done
+          for asset in hero-hd care-hd; do
+            curl -fsS --max-time 25 "$base/local/templates/lekratto/assets/photos/$asset.webp" -o "$dir/$asset.webp"
+            actual=$(sha256sum "$dir/$asset.webp" | cut -d' ' -f1)
+            expected=$(remote "sha256sum '/home/c/ct84415/lekratto/public_html/local/templates/lekratto/assets/photos/$asset.webp'" | cut -d' ' -f1)
+            [[ "$actual" == "$expected" ]]
+            grep -q "$asset.webp" "$dir/preview"
+            echo "HD asset available and referenced: $asset.webp"
           done
           echo "Preview, CSS, JavaScript and photo assets verified"
