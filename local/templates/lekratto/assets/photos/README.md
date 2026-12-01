@@ -1,0 +1,1 @@
+Images are cropped from the user-approved AI-generated storefront concept. These are illustrative assets, not authenticated catalog product photographs. Replace with original supplier images when importing catalog data.

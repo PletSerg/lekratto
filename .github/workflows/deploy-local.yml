@@ -88,4 +88,8 @@ jobs:
           grep -q 'Предпросмотр шаблона' "$dir/preview"
           curl -fsS --max-time 25 "$base/local/templates/lekratto/template_styles.css" -o /dev/null
           curl -fsS --max-time 25 "$base/local/templates/lekratto/assets/store.js" -o /dev/null
-          echo "Preview, CSS and JavaScript verified"
+          for asset in hero categories products; do
+            curl -fsS --max-time 25 "$base/local/templates/lekratto/assets/photos/$asset.webp" -o "$dir/$asset.webp"
+            cmp "$dir/$asset.webp" "local/templates/lekratto/assets/photos/$asset.webp"
+          done
+          echo "Preview, CSS, JavaScript and photo assets verified"
