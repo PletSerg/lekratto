@@ -7,3 +7,5 @@ Deploy reference-inspired homepage layout
 Deploy approved photo-led homepage and verify WebP assets
 
 Connect and preserve manually uploaded HD photos
+
+Deploy all 22 individual demo images; preserve and verify every file

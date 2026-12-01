@@ -29,8 +29,8 @@
 .lk-hero-art img{width:100%;height:100%;object-fit:cover;display:block}
 .lk-hero-art:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#24140e,transparent 23%);pointer-events:none}
 .lk-photo{display:block;background-repeat:no-repeat;background-position:var(--photo-x,0%) var(--photo-y,0%);flex-shrink:0}
-.lk-photo-category{background-image:url('assets/photos/categories.webp');background-size:500% 200%;aspect-ratio:2.5/1}
-.lk-photo-product{background-image:url('assets/photos/products.webp');background-size:500% 100%;aspect-ratio:64/74}
+
+
 .lk-category{padding:0;gap:0;align-items:stretch;overflow:hidden;text-align:left;background:#fffaf0;min-height:0}
 .lk-category .lk-photo{width:100%}
 .lk-category strong{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;min-height:52px;font-weight:650}
@@ -55,3 +55,6 @@
 /* HD advertising photography: full-width scene with HTML overlay. */
 .lk-home-banner{isolation:isolate;min-height:320px}.lk-home-banner .lk-banner-copy{flex:0 1 48%}.lk-hero-art{position:absolute;inset:0;width:100%;margin:0;z-index:-1}.lk-hero-art img{object-fit:cover;object-position:right center}.lk-hero-art:after{background:linear-gradient(90deg,#24140e 0%,#24140ecc 30%,transparent 66%)}.lk-care-hd{width:100%;height:auto;max-height:160px;object-fit:cover;border-radius:6px}.lk-promo-hd{position:absolute;right:0;top:0;width:60%;height:100%;object-fit:cover;z-index:-1}.lk-promo:after{background:linear-gradient(90deg,var(--promo-bg) 35%,transparent 90%)}
 @media(max-width:600px){.lk-home-banner{min-height:300px;align-items:flex-end}.lk-home-banner .lk-banner-copy{flex-basis:100%}.lk-hero-art img{object-position:70% top}.lk-hero-art:after{background:linear-gradient(0deg,#24140e 0%,#24140ed9 35%,transparent 100%)}.lk-care-hd{grid-column:2;grid-row:1/4;max-height:85px;height:100%}}
+
+/* Individual demo photographs; no sprite scaling. */
+.lk-category-image{display:block;width:100%;height:auto;aspect-ratio:2/1;object-fit:cover}.lk-product-image{display:block;width:100%;height:100%;min-height:0;object-fit:contain;object-position:center}.lk-product-art{min-height:0}.lk-shelf-compact .lk-product-image{width:100%;height:100%;object-fit:contain}.lk-promo-hd{width:60%;object-fit:cover}.lk-promo>div{position:relative;z-index:1}.lk-promo:after{background:linear-gradient(90deg,var(--promo-bg) 32%,var(--promo-bg) 44%,transparent 93%)}
