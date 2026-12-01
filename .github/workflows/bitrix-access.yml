@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: lacrema-server
+  group: lekratto-server
   cancel-in-progress: false
 jobs:
   publish:
@@ -57,7 +57,7 @@ jobs:
           trap cleanup EXIT
           curl -fsS --max-time 25 -o /dev/null "$base/index.htm"
           command -v htpasswd >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y apache2-utils; }
-          hash=$(printf '%s\n' "$INSTALL_PASSWORD" | htpasswd -niB -C 10 lacrema)
+          hash=$(printf '%s\n' "$INSTALL_PASSWORD" | htpasswd -niB -C 10 lekratto)
           remote "bash -s -- '$hash'" <<'REMOTE'
           set -eu
           umask 077
@@ -78,21 +78,21 @@ jobs:
           chmod 644 "$auth"
           cat > "$root/.htaccess" <<'HTACCESS'
           AuthType Basic
-          AuthName "La Crema installation"
+          AuthName "Lekratto installation"
           AuthUserFile /home/c/ct84415/lekratto/.bitrix-install-htpasswd
           Require valid-user
           HTACCESS
           chmod 644 "$root/.htaccess"
-          printf '%s\n' '<?php header("Cache-Control: no-store"); echo "LACREMA_PHP_OK:" . PHP_VERSION;' > "$root/bitrix-access-probe.php"
+          printf '%s\n' '<?php header("Cache-Control: no-store"); echo "LEKRATTO_PHP_OK:" . PHP_VERSION;' > "$root/bitrix-access-probe.php"
           chmod 644 "$root/bitrix-access-probe.php"
           trap - EXIT
           REMOTE
           prepared=1
           code=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code}' "$base/$probe")
           [[ "$code" == 401 ]] || { echo "::error::Unauthenticated PHP probe returned $code, expected 401"; exit 1; }
-          result=$(curl -fsS --max-time 25 --user "lacrema:$INSTALL_PASSWORD" "$base/$probe")
-          [[ "$result" =~ ^LACREMA_PHP_OK:8\.[0-9]+\.[0-9]+ ]] || { echo "::error::Authenticated PHP probe did not execute as expected"; exit 1; }
-          phpver=${result#LACREMA_PHP_OK:}
+          result=$(curl -fsS --max-time 25 --user "lekratto:$INSTALL_PASSWORD" "$base/$probe")
+          [[ "$result" =~ ^LEKRATTO_PHP_OK:8\.[0-9]+\.[0-9]+ ]] || { echo "::error::Authenticated PHP probe did not execute as expected"; exit 1; }
+          phpver=${result#LEKRATTO_PHP_OK:}
           [[ "$phpver" =~ ^8\.[2-9][0-9]*\. ]] || { echo "::error::Web PHP version must be at least 8.2"; exit 1; }
           echo "Authenticated web PHP: $phpver"
           http=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code} %{redirect_url}' "http://lecratto.webtm.ru/$probe")
