@@ -1,0 +1,7 @@
+/bitrix/
+/upload/
+/.env
+*.sql
+*.tar.gz
+/local/php_interface/dbconn.php
+/local/.settings.php

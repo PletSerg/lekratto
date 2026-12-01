@@ -1,0 +1,2 @@
+# Lekratto: deployment
+The first release is an isolated preview at /local/lekratto-preview/. The existing Bitrix homepage and template assignment remain unchanged. The production template is under /local/templates/lekratto/. No product data is fabricated. Only these two project-owned directories are deployed. Trigger with deploy/triggers/deploy-local.txt. Previous deployed directories are backed up outside public_html; no Bitrix core, database or upload files are changed.
