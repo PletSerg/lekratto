@@ -3,3 +3,5 @@ Publish installer only after HTTPS and authentication checks
 Retry after installation password update
 
 Verify corrected hostname lekratto.webtm.ru before protected publication
+
+Check HTTP redirect before enabling authentication
