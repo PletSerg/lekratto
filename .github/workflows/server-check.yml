@@ -1,0 +1,48 @@
+name: Server check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/server-check.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lacrema-server
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read-only SSH diagnostics
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then echo "::error::Missing $name"; exit 1; fi
+          done
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -eu
+          root=/home/c/ct84415/lekratto/public_html
+          test -d "$root" || { echo "Document root missing"; exit 1; }
+          test -w "$root" || { echo "Document root not writable"; exit 1; }
+          echo "Document root exists and is writable"
+          php -v | head -n 2
+          php -m
+          php -r 'foreach (["memory_limit","max_execution_time","upload_max_filesize","post_max_size"] as $k) echo $k."=".ini_get($k).PHP_EOL;'
+          if command -v mysql >/dev/null; then mysql --version; else echo "MySQL client unavailable"; fi
+          df -Pk "$root" | awk 'NR==2 {print "Available KiB: "$4}'
+          if [ -e "$root/bitrix" ] || [ -e "$root/index.php" ]; then echo "Existing site detected; installation blocked"; elif [ -n "$(find "$root" -mindepth 1 -maxdepth 1 -print -quit)" ]; then echo "Document root not empty; installation blocked"; else echo "Document root empty"; fi
+          command -v curl >/dev/null && curl -fsSLI --max-time 25 https://www.1c-bitrix.ru/download/scripts/bitrixsetup.php >/dev/null && echo "Installer reachable"
+          REMOTE
