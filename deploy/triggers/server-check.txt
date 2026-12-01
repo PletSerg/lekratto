@@ -1,1 +1,3 @@
 Initial server diagnostics
+
+Retry after SSH Secrets configuration
