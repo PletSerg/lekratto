@@ -1,0 +1,116 @@
+name: Protected Bitrix installer access
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/bitrix-access.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lacrema-server
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify HTTPS and publish only behind tested authentication
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          INSTALL_PASSWORD: ${{ secrets.BITRIX_INSTALL_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS INSTALL_PASSWORD; do
+            [[ -n "${!name}" ]] || { echo "::error::Missing $name"; exit 1; }
+          done
+          [[ "$INSTALL_PASSWORD" =~ ^[a-zA-Z0-9]{24,128}$ ]] || { echo "::error::Use a random alphanumeric password of at least 24 characters"; exit 1; }
+          umask 077
+          dir=$(mktemp -d)
+          base=https://lecratto.webtm.ru
+          root=/home/c/ct84415/lekratto/public_html
+          auth=/home/c/ct84415/lekratto/.bitrix-install-htpasswd
+          probe=bitrix-access-probe.php
+          stage=/home/c/ct84415/lekratto/.bitrix-stage.YQwZlq/bitrixsetup.php
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          remote() { ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" "$@"; }
+          prepared=0
+          published=0
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            if [[ "$prepared" == 1 ]]; then
+              if [[ "$published" == 1 && "$rc" == 0 ]]; then
+                remote "rm -f -- '$root/$probe'" || true
+              else
+                remote "rm -f -- '$root/bitrixsetup.php' '$root/$probe' '$root/.htaccess' '$auth'" || echo "::error::Rollback failed; inspect server immediately"
+              fi
+            fi
+            rm -rf "$dir"
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          curl -fsS --max-time 25 -o /dev/null "$base/index.htm"
+          command -v htpasswd >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y apache2-utils; }
+          hash=$(printf '%s\n' "$INSTALL_PASSWORD" | htpasswd -niB -C 10 lacrema)
+          remote "bash -s -- '$hash'" <<'REMOTE'
+          set -eu
+          umask 077
+          root=/home/c/ct84415/lekratto/public_html
+          auth=/home/c/ct84415/lekratto/.bitrix-install-htpasswd
+          stage=/home/c/ct84415/lekratto/.bitrix-stage.YQwZlq/bitrixsetup.php
+          backup=/home/c/ct84415/lekratto/.pre-bitrix-backup.koNGAr/index.htm
+          test -d "$root" && test ! -L "$root"
+          test -d "$root/cgi-bin" && test ! -L "$root/cgi-bin"
+          test -f "$root/index.htm" && test ! -L "$root/index.htm"
+          cmp -s "$root/index.htm" "$backup"
+          test -f "$stage" && test ! -L "$stage"
+          php -l "$stage"
+          test -z "$(find "$root" -mindepth 1 -maxdepth 1 ! -name index.htm ! -name cgi-bin -print -quit)"
+          test ! -e "$auth" && test ! -L "$auth"
+          trap 'rm -f -- "$root/bitrix-access-probe.php" "$root/.htaccess" "$auth"' EXIT
+          printf '%s\n' "$1" > "$auth"
+          chmod 644 "$auth"
+          cat > "$root/.htaccess" <<'HTACCESS'
+          AuthType Basic
+          AuthName "La Crema installation"
+          AuthUserFile /home/c/ct84415/lekratto/.bitrix-install-htpasswd
+          Require valid-user
+          HTACCESS
+          chmod 644 "$root/.htaccess"
+          printf '%s\n' '<?php header("Cache-Control: no-store"); echo "LACREMA_PHP_OK:" . PHP_VERSION;' > "$root/bitrix-access-probe.php"
+          chmod 644 "$root/bitrix-access-probe.php"
+          trap - EXIT
+          REMOTE
+          prepared=1
+          code=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code}' "$base/$probe")
+          [[ "$code" == 401 ]] || { echo "::error::Unauthenticated PHP probe returned $code, expected 401"; exit 1; }
+          result=$(curl -fsS --max-time 25 --user "lacrema:$INSTALL_PASSWORD" "$base/$probe")
+          [[ "$result" =~ ^LACREMA_PHP_OK:8\.[0-9]+\.[0-9]+ ]] || { echo "::error::Authenticated PHP probe did not execute as expected"; exit 1; }
+          phpver=${result#LACREMA_PHP_OK:}
+          [[ "$phpver" =~ ^8\.[2-9][0-9]*\. ]] || { echo "::error::Web PHP version must be at least 8.2"; exit 1; }
+          echo "Authenticated web PHP: $phpver"
+          http=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code} %{redirect_url}' "http://lecratto.webtm.ru/$probe")
+          case "$http" in
+            "301 $base/$probe"|"302 $base/$probe"|"307 $base/$probe"|"308 $base/$probe"|"403 ") ;;
+            *) echo "::error::Enable HTTPS redirection in Timeweb before publishing the installer"; exit 1 ;;
+          esac
+          remote "bash -s" <<'REMOTE'
+          set -eu
+          root=/home/c/ct84415/lekratto/public_html
+          stage=/home/c/ct84415/lekratto/.bitrix-stage.YQwZlq/bitrixsetup.php
+          test ! -e "$root/bitrixsetup.php" && test ! -L "$root/bitrixsetup.php"
+          cp --no-clobber "$stage" "$root/bitrixsetup.php"
+          chmod 644 "$root/bitrixsetup.php"
+          cmp -s "$stage" "$root/bitrixsetup.php"
+          REMOTE
+          code=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code}' "$base/bitrixsetup.php")
+          [[ "$code" == 401 ]] || { echo "::error::Installer returned $code without authentication"; exit 1; }
+          published=1
+          echo "Protected installer available at $base/bitrixsetup.php"
+          echo "Do not remove protection until installation is finished; verify it again if the installer replaces .htaccess."
