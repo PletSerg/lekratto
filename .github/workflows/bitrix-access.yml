@@ -31,7 +31,7 @@ jobs:
           [[ "$INSTALL_PASSWORD" =~ ^[a-zA-Z0-9]{24,128}$ ]] || { echo "::error::Use a random alphanumeric password of at least 24 characters"; exit 1; }
           umask 077
           dir=$(mktemp -d)
-          base=https://lecratto.webtm.ru
+          base=https://lekratto.webtm.ru
           root=/home/c/ct84415/lekratto/public_html
           auth=/home/c/ct84415/lekratto/.bitrix-install-htpasswd
           probe=bitrix-access-probe.php
@@ -95,7 +95,7 @@ jobs:
           phpver=${result#LEKRATTO_PHP_OK:}
           [[ "$phpver" =~ ^8\.[2-9][0-9]*\. ]] || { echo "::error::Web PHP version must be at least 8.2"; exit 1; }
           echo "Authenticated web PHP: $phpver"
-          http=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code} %{redirect_url}' "http://lecratto.webtm.ru/$probe")
+          http=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code} %{redirect_url}' "http://lekratto.webtm.ru/$probe")
           case "$http" in
             "301 $base/$probe"|"302 $base/$probe"|"307 $base/$probe"|"308 $base/$probe"|"403 ") ;;
             *) echo "::error::Enable HTTPS redirection in Timeweb before publishing the installer"; exit 1 ;;
