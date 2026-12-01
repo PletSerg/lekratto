@@ -3,3 +3,5 @@ Initial template preview deployment
 Deploy product packaging brand palette
 
 Deploy reference-inspired homepage layout
+
+Deploy approved photo-led homepage and verify WebP assets
