@@ -56,6 +56,12 @@ jobs:
           }
           trap cleanup EXIT
           curl -fsS --max-time 25 -o /dev/null "$base/index.htm"
+          preflight=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code} %{redirect_url}' "http://lekratto.webtm.ru/index.htm")
+          echo "HTTP preflight: $preflight"
+          case "$preflight" in
+            "301 $base/index.htm"|"302 $base/index.htm"|"307 $base/index.htm"|"308 $base/index.htm"|"403 ") ;;
+            *) echo "::error::HTTP must redirect to HTTPS or be blocked at hosting level before authentication"; exit 1 ;;
+          esac
           command -v htpasswd >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y apache2-utils; }
           hash=$(printf '%s\n' "$INSTALL_PASSWORD" | htpasswd -niB -C 10 lekratto)
           remote "bash -s -- '$hash'" <<'REMOTE'
@@ -96,6 +102,7 @@ jobs:
           [[ "$phpver" =~ ^8\.[2-9][0-9]*\. ]] || { echo "::error::Web PHP version must be at least 8.2"; exit 1; }
           echo "Authenticated web PHP: $phpver"
           http=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code} %{redirect_url}' "http://lekratto.webtm.ru/$probe")
+          echo "HTTP protected probe: $http"
           case "$http" in
             "301 $base/$probe"|"302 $base/$probe"|"307 $base/$probe"|"308 $base/$probe"|"403 ") ;;
             *) echo "::error::Enable HTTPS redirection in Timeweb before publishing the installer"; exit 1 ;;
