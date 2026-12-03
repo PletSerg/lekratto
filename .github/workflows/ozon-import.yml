@@ -1,0 +1,54 @@
+name: Ozon catalog import
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Import into isolated inactive Bitrix iblock'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/ozon-import.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lekratto-server
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate PHP
+        run: php -l local/lekratto-ozon/import.php
+      - name: Deploy and import
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          set -euo pipefail
+          for name in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
+            [[ -n "${!name}" ]] || { echo "::error::Missing $name"; exit 1; }
+          done
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          remote() { ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" "$@"; }
+          root=/home/c/ct84415/lekratto/public_html
+          remote "set -eu; test -f '$root/bitrix/modules/main/include/prolog_before.php'; test ! -L '$root/local'; test ! -L '$root/local/lekratto-ozon'; mkdir -p '$root/local/lekratto-ozon'; umask 077; tmp=\$(mktemp '$root/local/lekratto-ozon/.import.XXXXXX'); trap 'rm -f -- \"\$tmp\"' EXIT; cat > \"\$tmp\"; php -l \"\$tmp\"; mv -f -- \"\$tmp\" '$root/local/lekratto-ozon/import.php'" < local/lekratto-ozon/import.php
+          if [[ -z "$OZON_API_KEY" ]]; then
+            echo "::warning::Importer deployed; API connection not tested (missing OZON_API_KEY)"
+            exit 0
+          fi
+          mode=''
+          if [[ "$APPLY" == 'true' ]]; then mode='--apply'; fi
+          printf '%s\n' "$OZON_API_KEY" | remote "set -eu; IFS= read -r OZON_API_KEY; export OZON_API_KEY; php '$root/local/lekratto-ozon/import.php' $mode"
