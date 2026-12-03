@@ -1,2 +1,2 @@
 apply
-Retry after CLI session startup fix; 792 products retrieved previously
+Retry after catalog registration fix and detailed diagnostics
