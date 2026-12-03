@@ -1,2 +1,2 @@
 apply
-Initial native catalog import for client 670589
+Retry after PHP category key syntax correction
