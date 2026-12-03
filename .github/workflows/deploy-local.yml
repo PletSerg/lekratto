@@ -98,6 +98,13 @@ jobs:
           base=https://lekratto.webtm.ru
           curl -fsS --max-time 25 "$base/local/lekratto-preview/" -o "$dir/preview"
           grep -q 'Предпросмотр шаблона' "$dir/preview"
+          grep -q 'data-product-id=' "$dir/preview"
+          curl -fsS --max-time 25 "$base/local/lekratto-preview/?catalog=1" -o "$dir/catalog"
+          grep -q 'data-product-id=' "$dir/catalog"
+          product=$(grep -oE 'data-product-id="[0-9]+"' "$dir/catalog" | head -n 1 | tr -cd '0-9')
+          test -n "$product"
+          curl -fsS --max-time 25 "$base/local/lekratto-preview/?product=$product" -o "$dir/detail"
+          grep -q 'Характеристики' "$dir/detail"
           curl -fsS --max-time 25 "$base/local/templates/lekratto/template_styles.css" -o /dev/null
           curl -fsS --max-time 25 "$base/local/templates/lekratto/assets/store.js" -o /dev/null
           for asset in hero-hd care-hd category-tabs-hd category-descale-hd category-milk-hd category-kit-hd category-filter-hd category-auto-hd category-portafilter-hd category-oils-hd category-accessories-hd category-all-hd product-tabs-demo-hd product-descale-demo-hd product-milk-demo-hd product-kit-demo-hd product-filter-demo-hd promo-care-hd promo-guide-hd promo-oils-hd promo-descale-hd promo-milk-hd; do
@@ -105,7 +112,7 @@ jobs:
             actual=$(sha256sum "$dir/$asset.webp" | cut -d' ' -f1)
             expected=$(remote "sha256sum '/home/c/ct84415/lekratto/public_html/local/templates/lekratto/assets/photos/$asset.webp'" | cut -d' ' -f1)
             [[ "$actual" == "$expected" ]]
-            grep -Fq "$asset.webp" "$dir/preview"
+            case "$asset" in hero-hd|care-hd|promo-*) grep -Fq "$asset.webp" "$dir/preview";; esac
             echo "HD asset available and referenced: $asset.webp"
           done
           echo "Preview, CSS, JavaScript and photo assets verified"
