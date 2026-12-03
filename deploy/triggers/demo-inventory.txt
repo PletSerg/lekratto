@@ -1,1 +1,1 @@
-Initial demo data inventory before cleanup
+Read-only verification after failed demo cleanup run 47073425186
