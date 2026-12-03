@@ -125,7 +125,20 @@ try {
             $bid=$obj->Add(['IBLOCK_TYPE_ID'=>$type,'CODE'=>$code,'NAME'=>'Каталог Lekratto — Ozon','ACTIVE'=>'N','SITE_ID'=>[$site['LID']],'GROUP_ID'=>[2=>'R']]);
             if (!$bid) throw new RuntimeException('Cannot create isolated iblock');
         } else { $bid=(int)$block['ID']; }
-        if (!CCatalog::GetByID($bid) && !CCatalog::Add(['IBLOCK_ID'=>$bid])) throw new RuntimeException('Cannot register trade catalog');
+        if (!CCatalog::GetByID($bid)) {
+            // Legacy catalog registration may require the block to be active.
+            // Products themselves remain inactive, with zero quantity.
+            $ib=new CIBlock;
+            if (!$ib->Update($bid,['ACTIVE'=>'Y'])) throw new RuntimeException('Cannot activate catalog block: '.$ib->LAST_ERROR);
+            $catalog=new CCatalog;
+            if (!$catalog->Add(['IBLOCK_ID'=>$bid,'PRODUCT_IBLOCK_ID'=>0,'SKU_PROPERTY_ID'=>0,'VAT_ID'=>0,'SUBSCRIPTION'=>'N','YANDEX_EXPORT'=>'N'])) {
+                global $APPLICATION;
+                $ex=$APPLICATION->GetException();
+                throw new RuntimeException('Cannot register trade catalog '.$bid.': '.($ex?$ex->GetString():'no Bitrix exception'));
+            }
+            if (!CCatalog::GetByID($bid)) throw new RuntimeException('Catalog registration not found after Add');
+        }
+        fwrite(STDERR,"Registered catalog $bid\n");
         $base=CCatalogGroup::GetBaseGroup();
         if (!$base) throw new RuntimeException('No base price group');
         foreach (['OZON_OFFER_ID','OZON_PRICE','OZON_CURRENCY','OZON_IMAGES','OZON_CATEGORY_ID'] as $prop) {
