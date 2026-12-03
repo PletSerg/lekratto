@@ -1,2 +1,2 @@
 apply
-Retry after PHP category key syntax correction
+Retry after CLI session startup fix; 792 products retrieved previously
