@@ -1,0 +1,118 @@
+name: Bitrix demo cleanup
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/demo-cleanup.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lekratto-server
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Backup and remove verified demo content
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then echo "::error::Missing $name"; exit 1; fi
+          done
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -eu
+          umask 077
+          root=/home/c/ct84415/lekratto/public_html
+          cd "$root"
+          backup=$(mktemp -d /home/c/ct84415/lekratto/.demo-backup.XXXXXX)
+          trap 'rm -f -- "$backup/mysql.cnf" "$backup/dbname"' EXIT
+          export BACKUP_DIR="$backup"
+          php <<'PHP'
+          <?php
+          $s=require getcwd().'/bitrix/.settings.php';
+          $c=$s['connections']['value']['default'];
+          $dir=getenv('BACKUP_DIR');
+          $out="[client]\n";
+          foreach (['host'=>'host','user'=>'login','password'=>'password'] as $k=>$v) {
+              $value=(string)$c[$v];
+              $out.=$k.'="'.addcslashes($value,"\\\"\n\r\t").'"'."\n";
+          }
+          if (!empty($c['port'])) $out.='port='.(int)$c['port']."\n";
+          if (!preg_match('/^[a-zA-Z0-9_]+$/D',$c['database'])) exit(1);
+          file_put_contents($dir.'/mysql.cnf',$out);
+          file_put_contents($dir.'/dbname',$c['database']);
+          PHP
+          db=$(cat "$backup/dbname")
+          mysqldump --defaults-extra-file="$backup/mysql.cnf" --single-transaction --quick --no-tablespaces --hex-blob "$db" > "$backup/database.sql"
+          test -s "$backup/database.sql"
+          grep -q '^-- Dump completed' "$backup/database.sql"
+          gzip "$backup/database.sql"
+          gzip -t "$backup/database.sql.gz"
+          sha256sum "$backup/database.sql.gz" > "$backup/database.sql.gz.sha256"
+          # Preserve uploaded files which Bitrix deletion APIs may remove.
+          if [ -d upload ]; then tar -czf "$backup/upload.tar.gz" upload; gzip -t "$backup/upload.tar.gz"; fi
+          rm -f "$backup/mysql.cnf" "$backup/dbname"
+          echo "Verified database backup: $backup"
+          php <<'PHP'
+          <?php
+          $_SERVER['DOCUMENT_ROOT']=getcwd();
+          define('NO_KEEP_STATISTIC',true);
+          define('NOT_CHECK_PERMISSIONS',true);
+          require $_SERVER['DOCUMENT_ROOT'].'/bitrix/modules/main/include/prolog_before.php';
+          function check($ok,$msg) { if (!$ok) throw new RuntimeException($msg); }
+          try {
+              check(\Bitrix\Main\Loader::includeModule('iblock'),'Missing iblock');
+              check(\Bitrix\Main\Loader::includeModule('sale'),'Missing sale');
+              check(\Bitrix\Main\Loader::includeModule('catalog'),'Missing catalog');
+              $expected=[1=>['news','news',3,0],2=>['catalog','clothes',38,15],3=>['offers','clothes_offers',275,0]];
+              foreach ($expected as $id=>$e) {
+                  $b=CIBlock::GetList([],['ID'=>$id,'CHECK_PERMISSIONS'=>'N'])->Fetch();
+                  check($b && $b['IBLOCK_TYPE_ID']===$e[0] && $b['CODE']===$e[1],"Unexpected iblock $id");
+                  check((int)CIBlockElement::GetList([],['IBLOCK_ID'=>$id,'CHECK_PERMISSIONS'=>'N'],[])===$e[2],"Changed element count $id");
+                  check((int)CIBlockSection::GetCount(['IBLOCK_ID'=>$id,'CHECK_PERMISSIONS'=>'N'])===$e[3],"Changed section count $id");
+              }
+              check(\Bitrix\Sale\Internals\OrderTable::getCount()==5,'Unexpected order count');
+              check(\Bitrix\Sale\Internals\BasketTable::getCount()==11,'Unexpected basket count');
+              check(\Bitrix\Main\UserTable::getCount()==1,'Unexpected user count');
+              $orders=\Bitrix\Sale\Internals\OrderTable::getList(['select'=>['ID']])->fetchAll();
+              foreach ($orders as $o) {
+                  $r=\Bitrix\Sale\Order::delete((int)$o['ID']);
+                  check($r->isSuccess(),'Order deletion failed: '.$o['ID']);
+              }
+              $rows=\Bitrix\Sale\Internals\BasketTable::getList(['select'=>['ID','FUSER_ID','LID','ORDER_ID']])->fetchAll();
+              $groups=[];
+              foreach ($rows as $b) {
+                  check(empty($b['ORDER_ID']),'Unexpected bound basket');
+                  $groups[$b['FUSER_ID'].'|'.$b['LID']]=$b;
+              }
+              foreach ($groups as $b) {
+                  $basket=\Bitrix\Sale\Basket::loadItemsForFUser((int)$b['FUSER_ID'],$b['LID']);
+                  foreach ($basket as $item) { $r=$item->delete(); check($r->isSuccess(),'Basket item deletion failed'); }
+                  check($basket->save()->isSuccess(),'Basket save failed');
+              }
+              // Remove only the three known demo blocks; do not touch any other block.
+              foreach ([3,2,1] as $id) {
+                  check(CIBlock::Delete($id),"Iblock deletion failed $id");
+                  check(!CIBlock::GetList([],['ID'=>$id,'CHECK_PERMISSIONS'=>'N'])->Fetch(),"Iblock remains $id");
+                  echo "Deleted demo iblock $id\n";
+              }
+              check(\Bitrix\Sale\Internals\OrderTable::getCount()==0,'Orders remain');
+              check(\Bitrix\Sale\Internals\BasketTable::getCount()==0,'Basket rows remain');
+              check(\Bitrix\Main\UserTable::getCount()==1,'User count changed');
+              echo "Demo cleanup verified: orders=0, basket=0, preserved users=1\n";
+          } catch (Throwable $e) { fwrite(STDERR,$e->getMessage().PHP_EOL); exit(1); }
+          PHP
+          REMOTE
