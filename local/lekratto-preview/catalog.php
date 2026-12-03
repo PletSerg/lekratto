@@ -1,0 +1,68 @@
+<?php
+if (!defined('LEKRATTO_PREVIEW')) { http_response_code(404); exit; }
+function lk_url($params=[]){return '/local/lekratto-preview/'.($params?'?'.http_build_query($params):'');}
+function lk_real_photo($src,$class='lk-product-image',$alt=''){
+    return $src?'<img class="'.lk_e($class).'" src="'.lk_e($src).'" alt="'.lk_e($alt).'" loading="lazy" decoding="async">':'<span class="lk-muted lk-no-photo">Фото уточняется</span>';
+}
+function lk_file($id){if (!$id) return ''; $s=CFile::GetPath((int)$id);return is_string($s)&&strpos($s,'/upload/')===0?$s:'';}
+function lk_price($id){
+    $base=CCatalogGroup::GetBaseGroup();
+    if (!$base) return 'Цена уточняется';
+    $p=CPrice::GetList([],['PRODUCT_ID'=>$id,'CATALOG_GROUP_ID'=>$base['ID']])->Fetch();
+    if (!$p || (float)$p['PRICE']<=0) return 'Цена уточняется';
+    return number_format((float)$p['PRICE'],2,',',' ').' '.($p['CURRENCY']==='RUB'?'₽':$p['CURRENCY']);
+}
+function lk_card($p){ ?>
+<article class="lk-product" data-product-id="<?=$p['ID']?>"><a class="lk-product-art" href="<?=lk_e(lk_url(['product'=>$p['ID']]))?>"><?=lk_real_photo($p['PHOTO'],'lk-product-image',$p['NAME'])?></a><div class="lk-product-copy"><a href="<?=lk_e(lk_url(['product'=>$p['ID']]))?>"><strong><?=lk_e($p['NAME'])?></strong></a><span class="lk-price"><?=lk_e($p['PRICE_TEXT'])?></span><span class="lk-muted">Наличие уточняется</span><a class="lk-product-link" href="<?=lk_e(lk_url(['product'=>$p['ID']]))?>">Подробнее →</a></div></article>
+<?php }
+function lk_row($p){$p['ID']=(int)$p['ID'];$p['PHOTO']=lk_file($p['PREVIEW_PICTURE']?:$p['DETAIL_PICTURE']);$p['PRICE_TEXT']=lk_price($p['ID']);return $p;}
+function lk_detail($p){ ?>
+<section class="lk-section" id="products"><div class="lk-detail"><div><div class="lk-detail-main"><?=lk_real_photo($p['PHOTO'],'lk-product-image',$p['NAME'])?></div><div class="lk-detail-gallery"><?php foreach($p['GALLERY'] as $src):?><a href="<?=lk_e($src)?>"><?=lk_real_photo($src)?></a><?php endforeach;?></div></div><div><h1><?=lk_e($p['NAME'])?></h1><p class="lk-muted">Артикул: <?=lk_e($p['ARTICLE'])?></p><p class="lk-price"><?=lk_e($p['PRICE_TEXT'])?></p><p>Наличие уточняется. Оформление заказа пока недоступно.</p><a class="lk-catalog" href="<?=lk_e(lk_url(['catalog'=>1,'section'=>(int)$p['IBLOCK_SECTION_ID']]))?>">В раздел каталога</a></div></div><h2>Описание</h2><p class="lk-description"><?=lk_e($p['DETAIL_TEXT'])?></p><h2>Характеристики</h2><dl class="lk-specs"><?php foreach($p['ATTRS'] as $name=>$value):?><dt><?=lk_e($name)?></dt><dd><?=lk_e(implode(', ',$value))?></dd><?php endforeach;?></dl></section>
+<?php }
+$catalogError=false;$categories=[];$allSections=[];$products=[];$detail=null;$total=0;$pages=1;$sectionName='';
+$sectionId=max(0,(int)($_GET['section']??0));$productId=max(0,(int)($_GET['product']??0));$page=max(1,(int)($_GET['page']??1));
+$q=is_string($_GET['q']??null)?trim(substr($_GET['q'],0,200)):'';
+$browse=isset($_GET['catalog'])||$sectionId||$productId||$q!=='';
+try {
+    $_SERVER['DOCUMENT_ROOT']=dirname(__DIR__,2);
+    define('NO_KEEP_STATISTIC',true);
+    define('NOT_CHECK_PERMISSIONS',true);
+    require $_SERVER['DOCUMENT_ROOT'].'/bitrix/modules/main/include/prolog_before.php';
+    if (!\Bitrix\Main\Loader::includeModule('iblock')||!\Bitrix\Main\Loader::includeModule('catalog')) throw new RuntimeException('Modules missing');
+    $b=CIBlock::GetList([],['TYPE'=>'lekratto_ozon','CODE'=>'ozon_670589','CHECK_PERMISSIONS'=>'N'])->Fetch();
+    if (!$b) throw new RuntimeException('Catalog missing');
+    $bid=(int)$b['ID'];$filter=['IBLOCK_ID'=>$bid,'CHECK_PERMISSIONS'=>'N'];
+    // Read-only demonstration of imported inactive products; never expose other blocks.
+    $fields=['ID','IBLOCK_ID','IBLOCK_SECTION_ID','NAME','PREVIEW_PICTURE','DETAIL_PICTURE','DETAIL_TEXT'];
+    $rs=CIBlockSection::GetList(['LEFT_MARGIN'=>'ASC'],$filter,false,['ID','NAME','DEPTH_LEVEL','IBLOCK_SECTION_ID']);
+    while($s=$rs->Fetch()){
+        $s['ID']=(int)$s['ID'];$s['DEPTH_LEVEL']=(int)$s['DEPTH_LEVEL'];
+        $allSections[]=$s;
+        if ($s['ID']===$sectionId) $sectionName=$s['NAME'];
+        if ($s['DEPTH_LEVEL']===1) {
+            $p=CIBlockElement::GetList(['ID'=>'ASC'],$filter+['SECTION_ID'=>$s['ID'],'INCLUDE_SUBSECTIONS'=>'Y','!PREVIEW_PICTURE'=>false],false,['nTopCount'=>1],$fields)->Fetch();
+            $s['PHOTO']=$p?lk_file($p['PREVIEW_PICTURE']):'';
+            $categories[]=$s;
+        }
+    }
+    if ($productId) {
+        $p=CIBlockElement::GetList([],$filter+['ID'=>$productId],false,false,$fields)->Fetch();
+        if ($p) {
+            $detail=lk_row($p);$detail['GALLERY']=[];$detail['ATTRS']=[];$detail['ARTICLE']='';
+            $props=CIBlockElement::GetProperty($bid,$productId,['sort'=>'asc'],[]);
+            while($v=$props->Fetch()){
+                if ($v['CODE']==='MORE_PHOTO' && ($src=lk_file($v['VALUE']))) $detail['GALLERY'][]=$src;
+                if ($v['CODE']==='OZON_OFFER_ID') $detail['ARTICLE']=(string)$v['VALUE'];
+                if (strpos($v['CODE'],'OZON_ATTR_')===0 && is_scalar($v['VALUE']) && (string)$v['VALUE']!=='') $detail['ATTRS'][$v['NAME']][]=(string)$v['VALUE'];
+            }
+            $detail['GALLERY']=array_unique($detail['GALLERY']);
+        } else http_response_code(404);
+    } else {
+        if ($sectionId) $filter+=['SECTION_ID'=>$sectionId,'INCLUDE_SUBSECTIONS'=>'Y'];
+        if ($q!=='') $filter[]=['LOGIC'=>'OR','%NAME'=>$q,'%PROPERTY_OZON_OFFER_ID'=>$q];
+        $total=(int)CIBlockElement::GetList([],$filter,[]);
+        $pages=max(1,(int)ceil($total/24));$page=min($page,$pages);
+        $rs=CIBlockElement::GetList(['ID'=>'ASC'],$filter,false,$browse?['nPageSize'=>24,'iNumPage'=>$page]:['nTopCount'=>14],$fields);
+        while($p=$rs->Fetch()) $products[]=lk_row($p);
+    }
+} catch(Throwable $e){$catalogError=true;http_response_code(503);error_log('Lekratto preview catalog: '.$e->getMessage());}
