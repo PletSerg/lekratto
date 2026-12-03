@@ -98,11 +98,12 @@ try {
         $p['description']=(string)($r['result']['description']??'');
     }
     unset($p);
-    echo 'Retrieved products: '.count($products).PHP_EOL;
+    fwrite(STDERR, 'Retrieved products: '.count($products).PHP_EOL);
     if (!$apply) { echo "Dry run; no database changes\n"; exit; }
     if (!$products) throw new RuntimeException('Empty catalog; no changes');
     $_SERVER['DOCUMENT_ROOT']=dirname(__DIR__,2);
     define('NO_KEEP_STATISTIC',true); define('NOT_CHECK_PERMISSIONS',true);
+    ob_start();
     require $_SERVER['DOCUMENT_ROOT'].'/bitrix/modules/main/include/prolog_before.php';
     if (!\Bitrix\Main\Loader::includeModule('catalog') || !\Bitrix\Main\Loader::includeModule('iblock') || !\Bitrix\Main\Loader::includeModule('currency')) throw new RuntimeException('Missing iblock module');
     $lock=fopen(sys_get_temp_dir().'/lekratto-ozon-670589.lock','c');
