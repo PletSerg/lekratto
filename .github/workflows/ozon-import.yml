@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       apply:
-        description: 'Import into isolated inactive Bitrix iblock'
+        description: 'Import into native Bitrix trade catalog (not published)'
         type: boolean
         default: false
   push:
@@ -46,9 +46,9 @@ jobs:
           root=/home/c/ct84415/lekratto/public_html
           remote "set -eu; test -f '$root/bitrix/modules/main/include/prolog_before.php'; test ! -L '$root/local'; test ! -L '$root/local/lekratto-ozon'; mkdir -p '$root/local/lekratto-ozon'; umask 077; tmp=\$(mktemp '$root/local/lekratto-ozon/.import.XXXXXX'); trap 'rm -f -- \"\$tmp\"' EXIT; cat > \"\$tmp\"; php -l \"\$tmp\"; mv -f -- \"\$tmp\" '$root/local/lekratto-ozon/import.php'" < local/lekratto-ozon/import.php
           if [[ -z "$OZON_API_KEY" ]]; then
-            echo "::warning::Importer deployed; API connection not tested (missing OZON_API_KEY)"
-            exit 0
+            echo "::error::Missing OZON_API_KEY"
+            exit 1
           fi
           mode=''
-          if [[ "$APPLY" == 'true' ]]; then mode='--apply'; fi
+          if [[ "$APPLY" == 'true' ]] || grep -qx 'apply' deploy/triggers/ozon-import.txt; then mode='--apply'; fi
           printf '%s\n' "$OZON_API_KEY" | remote "set -eu; IFS= read -r OZON_API_KEY; export OZON_API_KEY; php '$root/local/lekratto-ozon/import.php' $mode"
