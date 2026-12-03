@@ -1,0 +1,53 @@
+name: Lekratto Infographics Studio pilot
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/infographics.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lekratto-server
+  cancel-in-progress: false
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install renderer
+        run: |
+          python -m pip install playwright==1.51.0 Pillow==11.1.0
+          python -m playwright install --with-deps chromium
+          php -l local/lekratto-infographics/export.php
+      - name: Export 20 products over SSH
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" 'php' < local/lekratto-infographics/export.php > "$RUNNER_TEMP/products.json"
+      - name: Render and verify pilot
+        run: |
+          set -euo pipefail
+          python local/lekratto-infographics/render.py "$RUNNER_TEMP/products.json" pilot
+          test "$(find pilot -name '*.webp' | wc -l)" -eq 20
+          python -c 'import json; r=json.load(open("pilot/report.json")); print("Count:",r["count"],"Seconds:",r["seconds"],"Facts:",sum(len(p["facts"]) for p in r["products"])); assert r["count"]==20'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lekratto-infographics-pilot
+          path: pilot/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Remove temporary source data
+        if: always()
+        run: rm -f "$RUNNER_TEMP/products.json"
