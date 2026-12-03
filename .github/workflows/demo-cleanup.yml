@@ -84,28 +84,42 @@ jobs:
                   check((int)CIBlockElement::GetList([],['IBLOCK_ID'=>$id,'CHECK_PERMISSIONS'=>'N'],[])===$e[2],"Changed element count $id");
                   check((int)CIBlockSection::GetCount(['IBLOCK_ID'=>$id,'CHECK_PERMISSIONS'=>'N'])===$e[3],"Changed section count $id");
               }
-              check(\Bitrix\Sale\Internals\OrderTable::getCount()==5,'Unexpected order count');
-              check(\Bitrix\Sale\Internals\BasketTable::getCount()==11,'Unexpected basket count');
+              check(\Bitrix\Sale\Internals\OrderTable::getCount()==0,'Unexpected orders');
+              check(\Bitrix\Sale\Internals\BasketTable::getCount()==0,'Unexpected basket rows');
               check(\Bitrix\Main\UserTable::getCount()==1,'Unexpected user count');
-              $orders=\Bitrix\Sale\Internals\OrderTable::getList(['select'=>['ID']])->fetchAll();
-              foreach ($orders as $o) {
-                  $r=\Bitrix\Sale\Order::delete((int)$o['ID']);
-                  check($r->isSuccess(),'Order deletion failed: '.$o['ID']);
+              // Validate catalog bindings before any deletion.
+              $catalogs=CCatalog::GetList([],[]); $registered=[];
+              while ($cat=$catalogs->Fetch()) {
+                  $id=(int)$cat['IBLOCK_ID']; $parent=(int)$cat['PRODUCT_IBLOCK_ID'];
+                  if (in_array($id,[2,3],true)) {
+                      check($parent===0 || ($id===3 && $parent===2),'Unexpected SKU parent');
+                      $registered[$id]=true;
+                  } else {
+                      check(!in_array($parent,[2,3],true),'Non-demo catalog references demo block');
+                  }
               }
-              $rows=\Bitrix\Sale\Internals\BasketTable::getList(['select'=>['ID','FUSER_ID','LID','ORDER_ID']])->fetchAll();
-              $groups=[];
-              foreach ($rows as $b) {
-                  check(empty($b['ORDER_ID']),'Unexpected bound basket');
-                  $groups[$b['FUSER_ID'].'|'.$b['LID']]=$b;
-              }
-              foreach ($groups as $b) {
-                  $basket=\Bitrix\Sale\Basket::loadItemsForFUser((int)$b['FUSER_ID'],$b['LID']);
-                  foreach ($basket as $item) { $r=$item->delete(); check($r->isSuccess(),'Basket item deletion failed'); }
-                  check($basket->save()->isSuccess(),'Basket save failed');
-              }
-              // Remove only the three known demo blocks; do not touch any other block.
               foreach ([3,2,1] as $id) {
-                  check(CIBlock::Delete($id),"Iblock deletion failed $id");
+                  $rs=CIBlockElement::GetList(['ID'=>'ASC'],['IBLOCK_ID'=>$id,'CHECK_PERMISSIONS'=>'N'],false,false,['ID']);
+                  $ids=[]; while ($row=$rs->Fetch()) $ids[]=(int)$row['ID'];
+                  foreach ($ids as $eid) check(CIBlockElement::Delete($eid),"Element deletion failed $eid");
+                  echo "Deleted elements in block $id: ".count($ids)."\n";
+              }
+              // Remove catalog registrations before deleting the information blocks.
+              foreach ([3,2] as $id) {
+                  if (CCatalog::GetByID($id)) {
+                      check(CCatalog::Delete($id),"Catalog unregister failed $id");
+                      check(!CCatalog::GetByID($id),"Catalog registration remains $id");
+                  }
+              }
+              foreach ([3,2,1] as $id) {
+                  $rs=CIBlockSection::GetList(['DEPTH_LEVEL'=>'DESC'],['IBLOCK_ID'=>$id,'CHECK_PERMISSIONS'=>'N'],false,['ID']);
+                  $ids=[]; while ($row=$rs->Fetch()) $ids[]=(int)$row['ID'];
+                  foreach ($ids as $sid) check(CIBlockSection::Delete($sid),"Section deletion failed $sid");
+                  if (!CIBlock::Delete($id)) {
+                      global $APPLICATION;
+                      $ex=$APPLICATION->GetException();
+                      throw new RuntimeException("Iblock deletion failed $id: ".($ex?$ex->GetString():'no detail'));
+                  }
                   check(!CIBlock::GetList([],['ID'=>$id,'CHECK_PERMISSIONS'=>'N'])->Fetch(),"Iblock remains $id");
                   echo "Deleted demo iblock $id\n";
               }
