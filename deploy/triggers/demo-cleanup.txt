@@ -1,0 +1,1 @@
+Remove inventoried Bitrix demo data after verified backup
