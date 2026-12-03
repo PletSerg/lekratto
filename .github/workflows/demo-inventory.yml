@@ -1,0 +1,61 @@
+name: Bitrix demo inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/demo-inventory.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lekratto-server
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect demo data and backup prerequisites
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then echo "::error::Missing $name"; exit 1; fi
+          done
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -eu
+          root=/home/c/ct84415/lekratto/public_html
+          cd "$root"
+          php <<'PHP'
+          <?php
+          $_SERVER['DOCUMENT_ROOT']=getcwd();
+          define('NO_KEEP_STATISTIC',true);
+          define('NOT_CHECK_PERMISSIONS',true);
+          require $_SERVER['DOCUMENT_ROOT'].'/bitrix/modules/main/include/prolog_before.php';
+          if (!\Bitrix\Main\Loader::includeModule('iblock')) exit(1);
+          $rs=CIBlock::GetList(['ID'=>'ASC'],['CHECK_PERMISSIONS'=>'N']);
+          while ($b=$rs->Fetch()) {
+              $id=(int)$b['ID'];
+              $n=CIBlockElement::GetList([],['IBLOCK_ID'=>$id,'CHECK_PERMISSIONS'=>'N'],[]);
+              $s=CIBlockSection::GetCount(['IBLOCK_ID'=>$id,'CHECK_PERMISSIONS'=>'N']);
+              echo json_encode(['id'=>$id,'type'=>$b['IBLOCK_TYPE_ID'],'code'=>$b['CODE'],'name'=>$b['NAME'],'elements'=>$n,'sections'=>$s],JSON_UNESCAPED_UNICODE).PHP_EOL;
+          }
+          if (\Bitrix\Main\Loader::includeModule('sale')) {
+              echo 'Orders: '.\Bitrix\Sale\Internals\OrderTable::getCount().PHP_EOL;
+              echo 'Basket rows: '.\Bitrix\Sale\Internals\BasketTable::getCount().PHP_EOL;
+          }
+          echo 'Users: '.\Bitrix\Main\UserTable::getCount().PHP_EOL;
+          PHP
+          command -v mysqldump || command -v mariadb-dump || { echo "Database dump utility unavailable"; exit 1; }
+          df -Pk "$root" | awk 'NR==2 {print "Available KiB: "$4}'
+          REMOTE
