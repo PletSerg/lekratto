@@ -60,7 +60,8 @@ try {
             $cid=(int)($node['description_category_id']??0);
             $tid=(int)($node['type_id']??0);
             $path=$parents;
-            if ($cid) { $category=$cid; $path[]=['cat_'.$cid,$node['category_name']]; $paths[$cid.':0']=$path; }
+            $category=$cid ?: $category;
+            if ($cid) { $path[]=['cat_'.$cid,$node['category_name']]; $paths[$cid.':0']=$path; }
             if ($tid) { $path[]=['type_'.$category.'_'.$tid,$node['type_name']]; $paths[$category.':'.$tid]=$path; }
             $walk($node['children']??[],$path,$category);
         }
@@ -83,7 +84,7 @@ try {
         $a=$p['ozon_attributes'];
         $cat=(int)($p['description_category_id']??$a['description_category_id']??0);
         $tid=(int)($p['type_id']??$a['type_id']??0);
-        $p['category_path']=$paths[$cat.':'.$tid]??$paths[$cat.':0]??null;
+        $p['category_path']=$paths[$cat.':'.$tid]??$paths[$cat.':0']??null;
         if (!$p['category_path']) throw new RuntimeException('Unmapped category '.$cat.':'.$tid);
         $pair=$cat.':'.$tid;
         if (!isset($definitions[$pair])) {
@@ -116,7 +117,8 @@ try {
         }
         $block=CIBlock::GetList([],['TYPE'=>$type,'CODE'=>$code,'CHECK_PERMISSIONS'=>'N'])->Fetch();
         if (!$block) {
-            $site=CSite::GetList($by='sort',$order='asc',['ACTIVE'=>'Y'])->Fetch();
+            $by='sort'; $order='asc';
+            $site=CSite::GetList($by,$order,['ACTIVE'=>'Y'])->Fetch();
             if (!$site) throw new RuntimeException('No active site');
             $obj=new CIBlock;
             $bid=$obj->Add(['IBLOCK_TYPE_ID'=>$type,'CODE'=>$code,'NAME'=>'Каталог Lekratto — Ozon','ACTIVE'=>'N','SITE_ID'=>[$site['LID']],'GROUP_ID'=>[2=>'R']]);
