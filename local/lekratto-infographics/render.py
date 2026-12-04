@@ -78,8 +78,18 @@ with sync_playwright() as pw:
               if(r(facts).bottom>r(footer).top-24)issues.push('facts');
               if(hero.textContent.trim()&&r(hero).top<r(photo).bottom)issues.push('hero');
               if(photo.clientHeight<250)issues.push('photo');
-              if(canvas.scrollWidth>1200||canvas.scrollHeight>1600)issues.push('canvas');
-              return {overflow:issues.length>0,issues,loaded:document.querySelector('img').naturalWidth>0};
+              // Check actual foreground boxes, not decorative SVG scroll overflow.
+              const cr=r(canvas);
+              const foreground=[...canvas.querySelectorAll('.brand,.category,.name,.photo,.photo img,.facts,.fact,.label,.value,.hero-fact,.footer')].filter(e=>e.getClientRects().length);
+              const boxes=[];
+              for(const e of foreground){
+                const b=r(e);
+                if(b.left<cr.left-0.5||b.top<cr.top-0.5||b.right>cr.right+0.5||b.bottom>cr.bottom+0.5)boxes.push({element:e.className||e.tagName,x:b.x,y:b.y,w:b.width,h:b.height});
+                if(e.matches('.label,.value,.name,.category,.footer')&&(e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1))issues.push('text:'+e.className);
+              }
+              if(boxes.length)issues.push('foreground');
+              if(Math.abs(cr.width-1200)>0.5||Math.abs(cr.height-1600)>0.5)issues.push('canvas-size');
+              return {overflow:issues.length>0,issues,boxes,scroll:[canvas.scrollWidth,canvas.scrollHeight],loaded:document.querySelector('img').naturalWidth>0};
             }""")
             if layout['overflow'] or not layout['loaded']:
                 raise RuntimeError('Layout failure '+str(p['id'])+': '+json.dumps(layout))
