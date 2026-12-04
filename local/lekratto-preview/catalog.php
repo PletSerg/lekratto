@@ -34,21 +34,48 @@ try {
     $bid=(int)$b['ID'];$filter=['IBLOCK_ID'=>$bid,'CHECK_PERMISSIONS'=>'N'];
     // Read-only demonstration of imported inactive products; never expose other blocks.
     $fields=['ID','IBLOCK_ID','IBLOCK_SECTION_ID','NAME','PREVIEW_PICTURE','DETAIL_PICTURE','DETAIL_TEXT'];
-    $rs=CIBlockSection::GetList(['LEFT_MARGIN'=>'ASC'],$filter,false,['ID','NAME','DEPTH_LEVEL','IBLOCK_SECTION_ID']);
+    // Flat storefront taxonomy; Ozon's original sections remain untouched.
+    // Stable synthetic IDs are reserved for storefront links, not database writes.
+    $groups=[
+        900001=>['Кофе и уход за кофемашинами',['Средство для чистки кофемашины','Фильтр для чая, кофе']],
+        900002=>['Кулинарные принадлежности',['Бумага пищевая','Пленка пищевая','Пакет, мешок для приготовления','Фольга пищевая','Форма для льда, конфет','Шпажки для канапе','Шампур','Емкость мерная','Форма для запекания, выпечки']],
+        900003=>['Хранение и упаковка',['Пакеты фасовочные','Пакет для продуктов','Контейнер для специй с разделителями','Ящик для хранения','Банка для продуктов']],
+        900004=>['Термопосуда и товары для пикника',['Термос','Термокружка','Аккумулятор холода','Термосумка']],
+        900005=>['Чай и сервировка',['Чашка','Чайник заварочный','Подставка для подогрева чайника','Ситечко для заваривания чая']],
+        900006=>['Носки и аксессуары',['Носки']],
+        900007=>['Хозяйственные товары',['Мешки для мусора']],
+        900008=>['Товары для дома и декор',['Свеча']],
+    ];
+    $lookup=[];$sectionGroups=[];$groupSections=[];
+    foreach($groups as $gid=>[$name,$types]) {
+        foreach($types as $type) $lookup[$type]=$gid;
+        $groupSections[$gid]=[];
+    }
+    $rs=CIBlockSection::GetList(['LEFT_MARGIN'=>'ASC'],$filter,false,['ID','NAME','XML_ID','DEPTH_LEVEL','IBLOCK_SECTION_ID']);
     while($s=$rs->Fetch()){
-        $s['ID']=(int)$s['ID'];$s['DEPTH_LEVEL']=(int)$s['DEPTH_LEVEL'];
-        $allSections[]=$s;
-        if ($s['ID']===$sectionId) $sectionName=$s['NAME'];
-        if ($s['DEPTH_LEVEL']===1) {
-            $p=CIBlockElement::GetList(['ID'=>'ASC'],$filter+['SECTION_ID'=>$s['ID'],'INCLUDE_SUBSECTIONS'=>'Y','!PREVIEW_PICTURE'=>false],false,['nTopCount'=>1],$fields)->Fetch();
-            $s['PHOTO']=$p?lk_file($p['PREVIEW_PICTURE']):'';
-            $categories[]=$s;
+        $sid=(int)$s['ID'];
+        if(strpos((string)$s['XML_ID'],'type_')!==0) continue;
+        $gid=$lookup[$s['NAME']]??0;
+        if(!$gid) { error_log('Lekratto unmapped Ozon type: '.$s['NAME']); continue; }
+        $sectionGroups[$sid]=$gid;
+        $groupSections[$gid][]=$sid;
+    }
+    // Redirect old leaf links logically to their corresponding storefront group.
+    if(isset($sectionGroups[$sectionId])) $sectionId=$sectionGroups[$sectionId];
+    foreach($groups as $gid=>[$name,$types]){
+        $ids=$groupSections[$gid];
+        $cat=['ID'=>$gid,'NAME'=>$name,'DEPTH_LEVEL'=>1,'IBLOCK_SECTION_ID'=>0,'PHOTO'=>''];
+        if($ids){
+            $p=CIBlockElement::GetList(['ID'=>'ASC'],$filter+['SECTION_ID'=>$ids,'INCLUDE_SUBSECTIONS'=>'N','!PREVIEW_PICTURE'=>false],false,['nTopCount'=>1],$fields)->Fetch();
+            $cat['PHOTO']=$p?lk_file($p['PREVIEW_PICTURE']):'';
         }
+        $categories[]=$cat;$allSections[]=$cat;
+        if($sectionId===$gid) $sectionName=$name;
     }
     if ($productId) {
         $p=CIBlockElement::GetList([],$filter+['ID'=>$productId],false,false,$fields)->Fetch();
         if ($p) {
-            $detail=lk_row($p);$detail['GALLERY']=[];$detail['ATTRS']=[];$detail['ARTICLE']='';
+            $detail=lk_row($p);$detail['IBLOCK_SECTION_ID']=$sectionGroups[(int)$p['IBLOCK_SECTION_ID']]??0;$detail['GALLERY']=[];$detail['ATTRS']=[];$detail['ARTICLE']='';
             $props=CIBlockElement::GetProperty($bid,$productId,['sort'=>'asc'],[]);
             while($v=$props->Fetch()){
                 if ($v['CODE']==='MORE_PHOTO' && ($src=lk_file($v['VALUE']))) $detail['GALLERY'][]=$src;
@@ -58,7 +85,7 @@ try {
             $detail['GALLERY']=array_unique($detail['GALLERY']);
         } else http_response_code(404);
     } else {
-        if ($sectionId) $filter+=['SECTION_ID'=>$sectionId,'INCLUDE_SUBSECTIONS'=>'Y'];
+        if ($sectionId) { $ids=$groupSections[$sectionId]??[]; if($ids) $filter+=['SECTION_ID'=>$ids,'INCLUDE_SUBSECTIONS'=>'N']; else $filter['ID']=0; }
         if ($q!=='') $filter[]=['LOGIC'=>'OR','%NAME'=>$q,'%PROPERTY_OZON_OFFER_ID'=>$q];
         $total=(int)CIBlockElement::GetList([],$filter,[]);
         $pages=max(1,(int)ceil($total/24));$page=min($page,$pages);
