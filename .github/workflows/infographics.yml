@@ -12,7 +12,7 @@ concurrency:
 jobs:
   pilot:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,12 +21,27 @@ jobs:
       - name: Install renderer
         run: |
           python --version
-          python -m pip install --only-binary=:all: playwright==1.51.0 Pillow==11.1.0
+          python -m pip install --only-binary=:all: playwright==1.51.0 Pillow==11.1.0 rembg==2.0.61 onnxruntime==1.20.1
           python -c 'from PIL import features; assert features.check("jpg") and features.check("webp")'
-          python -m py_compile local/lekratto-infographics/render.py
+          python -m py_compile local/lekratto-infographics/render.py local/lekratto-infographics/visuals.py
+          python -c 'from rembg import new_session; new_session("u2netp", providers=["CPUExecutionProvider"])'
           python -m playwright install --with-deps chromium
           php -l local/lekratto-infographics/export.php
           python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(); page=b.new_page(); page.set_content("<h1>Renderer ready</h1>"); assert page.locator("h1").inner_text()=="Renderer ready"; b.close(); p.stop()'
+      - name: Prepare existing photographic assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/scenes"
+          base=https://lekratto.webtm.ru/local/templates/lekratto/assets/photos
+          for pair in standard:hero-hd liquid:category-descale-hd parts:category-filter-hd kit:category-kit-hd; do
+            name=${pair%%:*}
+            asset=${pair#*:}
+            if curl -fsS --max-time 25 "$base/$asset.webp" -o "$RUNNER_TEMP/scenes/$name.webp"; then
+              if ! python -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); im.verify()' "$RUNNER_TEMP/scenes/$name.webp"; then rm -f "$RUNNER_TEMP/scenes/$name.webp"; fi
+            else rm -f "$RUNNER_TEMP/scenes/$name.webp"; fi
+          done
+          echo "LEKRATTO_SCENES=$RUNNER_TEMP/scenes" >> "$GITHUB_ENV"
       - name: Regression test full renderer before SSH
         shell: bash
         run: |
@@ -69,7 +84,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('pilot/report.json') != ''
         with:
-          name: lekratto-infographics-pilot
+          name: lekratto-infographics-v3-pilot
           path: pilot/
           retention-days: 14
           if-no-files-found: error
