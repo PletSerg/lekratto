@@ -5,6 +5,10 @@ if (!defined('LEKRATTO_PREVIEW')) { http_response_code(404); exit; }
 function lk_storefront_name($name) {
     $name = trim((string)$name);
     if ($name === '') return $name;
+    // Exact correction of a duplicated imported title (including missing space).
+    if ($name === 'Бумага TOPPITS для профессиональной выпечки, 20 листов.Бумага для выпечки TOPPITS 20 листов. Пергамент профессиональный для духовки, противня и форм') {
+        return 'Бумага для выпечки TOPPITS профессиональная, 20 листов';
+    }
     // Remove secondary search-keyword sentences only when the first clause
     // already specifies the product. Do not strip package sizes or components.
     $tails = [
@@ -16,10 +20,14 @@ function lk_storefront_name($name) {
         'Для заморозки и приготовления льда в морозильной камере',
         'Для выпекания и запекания',
         'Пергамент для духовки',
+        'Пергамент для духовки, противня и форм',
+        'Пергамент для духовки и противня',
+        'Пергамент для аэрогриля',
+        'Пакет, мешок для приготовления в духовке для мяса, овощей и рыбы',
         'Кружка мерная для кухни и готовки',
     ];
     foreach ($tails as $tail) {
-        $name = preg_replace('/\\.\\s+'.preg_quote($tail, '/').'\\.?$/iu', '', $name);
+        $name = preg_replace('/\\.\\s*'.preg_quote($tail, '/').'\\.?$/iu', '', $name);
     }
     // Merchant keyword padding: meaningful product properties and SKU quantities remain.
     $name = preg_replace('/,?\\s+для всех типов кофемашин(?=\\s*(?:,|$))/iu', '', $name);
