@@ -29,6 +29,28 @@ try{
   }
   $counts[$type]++;
  }
+ // Conservative automatic links: only explicit pack counts with a unique exact-name match.
+ // Links are proposals, never verified automatically.
+ $singles=[];$multipacks=[];
+ $rs=CIBlockElement::GetList(['ID'=>'ASC'],lks_filter($bid),false,false,['ID','NAME','IBLOCK_SECTION_ID','PROPERTY_LK_PRODUCT_TYPE','PROPERTY_LK_SET_ITEMS','PROPERTY_LK_SET_REVIEWED']);
+ $norm=function($v){return mb_strtolower(trim(preg_replace('/[\s,.]+/u',' ',$v)),'UTF-8');};
+ while($row=$rs->Fetch()){
+  $type=$row['PROPERTY_LK_PRODUCT_TYPE_VALUE']??'';
+  if($type==='SINGLE')$singles[(int)$row['IBLOCK_SECTION_ID']][$norm($row['NAME'])][]=(int)$row['ID'];
+  elseif($type==='MULTIPACK'&&($row['PROPERTY_LK_SET_REVIEWED_VALUE']??'')!=='Y'&&empty($row['PROPERTY_LK_SET_ITEMS_VALUE']))$multipacks[]=$row;
+ }
+ $linked=0;
+ foreach($multipacks as $row){
+  if(!preg_match('/^(.*?)[, ]+([2-9]|[1-9][0-9]) упаков(?:ки|ок)[.]?$/u',$row['NAME'],$m))continue;
+  $ids=$singles[(int)$row['IBLOCK_SECTION_ID']][$norm($m[1])]??[];
+  if(count($ids)!==1)continue;
+  $value=json_encode([['id'=>$ids[0],'qty'=>(int)$m[2]]],JSON_THROW_ON_ERROR);
+  CIBlockElement::SetPropertyValuesEx((int)$row['ID'],$bid,['LK_SET_ITEMS'=>$value,'LK_SET_VERIFIED'=>'N']);
+  $read=lks_get($bid,(int)$row['ID']);
+  if(($read['LK_SET_ITEMS']??'')!==$value)throw new RuntimeException('Component link write verification failed');
+  $linked++;
+ }
+ echo 'Product Sets automatic unverified component links: '.$linked.PHP_EOL;
  echo 'Product Sets: '.json_encode($counts,JSON_UNESCAPED_UNICODE).' total='.array_sum($counts).' updated='.$changed.' preserved='.$kept.PHP_EOL;
  if(!array_sum($counts))throw new RuntimeException('Empty catalog');
 }catch(Throwable $e){fwrite(STDERR,$e->getMessage().PHP_EOL);exit(1);}
