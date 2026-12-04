@@ -48,6 +48,7 @@ with sync_playwright() as pw:
         data='data:image/png;base64,'+base64.b64encode(buf.getvalue()).decode()
         hero=next((x for x in f if re.search(r'\d',x[2]) and any(k in x[1].lower() for k in ['вес','масса','объем','объём','количество'])),None)
         side=[x for x in f if x!=hero][:3]
+        f=side+([hero] if hero else [])
         markup=''.join('<div class="fact"><div class="label">'+esc(n)+'</div><div class="value">'+esc(v)+'</div></div>' for _,n,v,_ in side)
         hero_markup=('<div class="value">'+esc(hero[2])+'</div><div class="label">'+esc(hero[1])+'</div>') if hero else ''
         values={'variant':variant(p),'category':esc(p['category']),'name':esc(p['name']),'image':data,'facts':markup,'hero':hero_markup,'article':esc(p['article'])}
@@ -59,9 +60,15 @@ with sync_playwright() as pw:
           const canvas=document.querySelector('.canvas'), photo=document.querySelector('.photo');
           const facts=document.querySelector('.facts'), hero=document.querySelector('.hero-fact'), footer=document.querySelector('.footer');
           const bounds=el=>el.getBoundingClientRect();
+          const category=document.querySelector('.category');
+          for(let size=30;bounds(category).height>105&&size>=20;size-=2)category.style.fontSize=size+'px';
+          for(let size=66;bounds(name).bottom>bounds(photo).top-24&&size>=28;size-=2)name.style.fontSize=size+'px';
+          if(hero.textContent.trim()) photo.style.height=Math.max(250,bounds(hero).top-bounds(photo).top-28)+'px';
+          for(let size=34;bounds(facts).bottom>bounds(footer).top-24&&size>=22;size-=2){for(const el of facts.querySelectorAll('.value'))el.style.fontSize=size+'px';for(const el of facts.querySelectorAll('.label'))el.style.fontSize=Math.max(18,size-8)+'px';}
+          if(hero.textContent.trim() && bounds(hero).height>220){hero.querySelector('.value').style.fontSize='34px';hero.querySelector('.label').style.fontSize='23px';photo.style.height=Math.max(250,bounds(hero).top-bounds(photo).top-28)+'px';}
           return {overflow:canvas.scrollHeight>1600||canvas.scrollWidth>1200||bounds(name).bottom>bounds(photo).top||bounds(facts).bottom>bounds(footer).top||(hero.textContent.trim()&&bounds(hero).top<bounds(photo).bottom)||photo.clientHeight<250,loaded:document.querySelector('img').naturalWidth>0};
         }""")
-        if layout['overflow'] or not layout['loaded']: raise RuntimeError('Layout failure '+str(p['id']))
+        if layout['overflow'] or not layout['loaded']: raise RuntimeError('Layout failure '+str(p['id'])+': '+json.dumps(layout))
         png=page.screenshot()
         target=out/f"{p['id']}.webp"
         with Image.open(io.BytesIO(png)) as im:
