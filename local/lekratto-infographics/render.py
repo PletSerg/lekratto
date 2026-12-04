@@ -8,7 +8,8 @@ root=Path(__file__).parent
 template=(root/'template.html').read_text()
 out=Path(sys.argv[2]); out.mkdir(parents=True,exist_ok=True)
 rows=json.loads(Path(sys.argv[1]).read_text())
-assert len(rows)==20 and len({p['id'] for p in rows})==20
+expected=3 if '--self-test' in sys.argv[3:] else 20
+assert len(rows)==expected and len({p['id'] for p in rows})==expected
 esc=lambda s:html.escape(str(s),quote=True)
 priority=['объем','объём','количество','вес','масса','назначение','совместимость','материал','размер','тип','форма','ресурс','комплектация']
 def facts(p):
@@ -60,6 +61,8 @@ with sync_playwright() as pw:
               const canvas=$('.canvas'), name=$('.name'), cat=$('.category'), photo=$('.photo'), facts=$('.facts'), hero=$('.hero-fact'), footer=$('.footer');
               const fit=(el,start,min,ok)=>{for(let size=start;size>=min;size-=2){el.style.fontSize=size+'px';if(ok())return true;}return false;};
               name.style.maxHeight='none';
+              name.style.lineHeight='1.24';
+              name.style.padding='4px 0';
               fit(cat,30,18,()=>r(cat).height<=100);
               fit(name,68,26,()=>r(name).bottom<=465);
               fit(footer,24,16,()=>r(footer).height<=90);
@@ -85,9 +88,18 @@ with sync_playwright() as pw:
               for(const e of foreground){
                 const b=r(e);
                 if(b.left<cr.left-0.5||b.top<cr.top-0.5||b.right>cr.right+0.5||b.bottom>cr.bottom+0.5)boxes.push({element:e.className||e.tagName,x:b.x,y:b.y,w:b.width,h:b.height});
-                if(e.matches('.label,.value,.name,.category,.footer')&&(e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1))issues.push('text:'+e.className);
+                if(e.matches('.brand,.label,.value,.name,.category,.footer')&&e.textContent.trim()){
+                  const range=document.createRange();range.selectNodeContents(e);
+                  const rects=[...range.getClientRects()];
+                  const limit=e===name?Math.min(465,r(photo).top-20):e===cat?r(name).top:e.matches('.label,.value')?r(e.closest('.fact,.hero-fact')).bottom:cr.bottom;
+                  for(const t of rects){
+                    if(t.left<b.left-2||t.right>b.right+2||t.top<cr.top||t.bottom>limit+1){
+                      issues.push('text:'+e.className);boxes.push({element:e.className,text:[t.x,t.y,t.width,t.height],box:[b.x,b.y,b.width,b.height],limit});break;
+                    }
+                  }
+                }
               }
-              if(boxes.length)issues.push('foreground');
+              if(boxes.some(b=>!b.text))issues.push('foreground');
               if(Math.abs(cr.width-1200)>0.5||Math.abs(cr.height-1600)>0.5)issues.push('canvas-size');
               return {overflow:issues.length>0,issues,boxes,scroll:[canvas.scrollWidth,canvas.scrollHeight],loaded:document.querySelector('img').naturalWidth>0};
             }""")
