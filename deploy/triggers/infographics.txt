@@ -1,1 +1,1 @@
-Pilot v2.3: adaptive layout, per-product diagnostics, preserve partial outputs; 20 products; read-only
+Pilot v2.4: isolate SVG background, validate foreground bounds and text; 20 products; read-only
