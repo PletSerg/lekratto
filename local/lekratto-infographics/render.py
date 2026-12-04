@@ -3,12 +3,15 @@ from pathlib import Path
 from PIL import Image, ImageOps
 from playwright.sync_api import sync_playwright
 from collections import Counter
+from visuals import cutout, palette, uri, scene, icon
+import os
 
 root=Path(__file__).parent
 template=(root/'template.html').read_text()
 out=Path(sys.argv[2]); out.mkdir(parents=True,exist_ok=True)
 rows=json.loads(Path(sys.argv[1]).read_text())
-expected=3 if '--self-test' in sys.argv[3:] else 20
+test_mode='--self-test' in sys.argv[3:]
+expected=3 if test_mode else 20
 assert len(rows)==expected and len({p['id'] for p in rows})==expected
 esc=lambda s:html.escape(str(s),quote=True)
 priority=['объем','объём','количество','вес','масса','назначение','совместимость','материал','размер','тип','форма','ресурс','комплектация']
@@ -45,15 +48,16 @@ with sync_playwright() as pw:
         try:
             t=time.monotonic(); f=facts(p)
             with Image.open(io.BytesIO(base64.b64decode(p['image'],validate=True))) as im:
-                im=ImageOps.exif_transpose(im).convert('RGB'); im.thumbnail((1500,1500))
-                buf=io.BytesIO(); im.save(buf,format='PNG')
-            data='data:image/png;base64,'+base64.b64encode(buf.getvalue()).decode()
+                obj,cutout_mode=cutout(im,test_mode)
+            colors=palette(obj)
+            data=uri(obj)
+            background,scene_name=scene(os.environ.get('LEKRATTO_SCENES',str(root/'assets'/'backgrounds')),variant(p))
             hero=next((x for x in f if re.search(r'\d',x[2]) and any(k in x[1].lower() for k in ['вес','масса','объем','объём','количество'])),None)
             side=[x for x in f if x!=hero][:3]
             f=side+([hero] if hero else [])
-            markup=''.join('<div class="fact"><div class="label">'+esc(n)+'</div><div class="value">'+esc(v)+'</div></div>' for _,n,v,_ in side)
+            markup=''.join('<div class="fact">'+icon(n,v)+'<div class="label">'+esc(n)+'</div><div class="value">'+esc(v)+'</div></div>' for _,n,v,_ in side)
             hero_markup=('<div class="value">'+esc(hero[2])+'</div><div class="label">'+esc(hero[1])+'</div>') if hero else ''
-            values={'variant':variant(p),'category':esc(p['category']),'name':esc(p['name']),'image':data,'facts':markup,'hero':hero_markup,'article':esc(p['article'])}
+            values={'variant':variant(p),'category':esc(p['category']),'name':esc(p['name']),'image':data,'facts':markup,'hero':hero_markup,'article':esc(p['article']),'background':background,'scene_class':'has-photo' if background else '',**colors}
             doc=re.sub(r'\{\{(\w+)\}\}',lambda m:values[m[1]],template)
             page.set_content(doc,wait_until='load'); page.evaluate('document.fonts.ready')
             layout=page.evaluate("""() => {
@@ -110,14 +114,14 @@ with sync_playwright() as pw:
             with Image.open(io.BytesIO(png)) as im:
                 assert im.size==(1200,1600)
                 im.save(target,'WEBP',quality=88,method=4)
-            report.append({'id':p['id'],'name':p['name'],'article':p['article'],'category':p['category'],'template':variant(p),'facts':[{'label':n,'value':v,'source':s} for _,n,v,s in f],'file':target.name,'bytes':target.stat().st_size,'seconds':round(time.monotonic()-t,2),'review_required':True})
+            report.append({'id':p['id'],'name':p['name'],'article':p['article'],'category':p['category'],'template':variant(p),'facts':[{'label':n,'value':v,'source':s} for _,n,v,s in f],'file':target.name,'bytes':target.stat().st_size,'seconds':round(time.monotonic()-t,2),'cutout':cutout_mode,'palette':colors,'scene':scene_name,'review_required':True})
             print(f"Rendered {p['id']} in {report[-1]['seconds']}s",flush=True)
         except Exception as exc:
             failures.append({'id':p['id'],'error':str(exc)})
             print(f"Failed {p['id']}: {exc}",flush=True)
     browser.close()
 elapsed=round(time.monotonic()-start,2)
-(out/'report.json').write_text(json.dumps({'count':len(report),'failures':failures,'seconds':elapsed,'templates':dict(Counter(r['template'] for r in report)),'products':report},ensure_ascii=False,indent=2))
+(out/'report.json').write_text(json.dumps({'count':len(report),'failures':failures,'seconds':elapsed,'templates':dict(Counter(r['template'] for r in report)),'cutouts':dict(Counter(r['cutout'] for r in report)),'scenes':dict(Counter(r['scene'] for r in report)),'products':report},ensure_ascii=False,indent=2))
 cards=''.join('<article><img loading="lazy" src="'+r['file']+'"><p>'+esc(r['name'])+'</p><small>'+esc(r['article'])+' · '+str(len(r['facts']))+' характеристик</small></article>' for r in report)
 (out/'index.html').write_text('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Lekratto Studio — пилот</title><style>body{font:16px system-ui;background:#fff4dc;color:#301710;padding:24px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}article{background:white;padding:12px;border-radius:12px}img{width:100%}</style><h1>Lekratto Studio — 20 товаров</h1><p>Требуется проверка. Оригиналы не изменены.</p><main>'+cards+'</main></html>')
 print(f"Rendered {len(report)} images in {elapsed}s; total bytes {sum(r['bytes'] for r in report)}")
