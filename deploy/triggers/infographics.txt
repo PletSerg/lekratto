@@ -1,1 +1,1 @@
-Pilot v2.5: text line geometry, three synthetic regression cases, 20 real products; read-only
+Pilot v3.0: rembg CPU cutouts, dynamic product colors, semantic icons, existing HD scene candidates; 20 real products; read-only
