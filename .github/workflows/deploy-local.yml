@@ -53,6 +53,24 @@ jobs:
           }
           fetch_logo melitta 'https://upload.wikimedia.org/wikipedia/commons/6/69/Logo_Melitta_%28Marke%29.svg'
           fetch_logo toppits 'https://upload.wikimedia.org/wikipedia/commons/5/51/Logo_Melitta_Toppits.svg'
+      - name: Download additional original brand images
+        shell: bash
+        run: |
+          set -euo pipefail
+          d=local/templates/lekratto/assets/brands
+          mkdir -p "$d"
+          fetch_raster() {
+            local key="$1" url="$2"
+            if curl -fsSL --retry 1 --connect-timeout 8 --max-time 20 "$url" -o "$d/$key.tmp" && python3 -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); im.load(); assert 30<=im.width<=4000 and 15<=im.height<=4000; im.thumbnail((480,200)); im.convert("RGBA").save(sys.argv[2],"WEBP",lossless=True)' "$d/$key.tmp" "$d/$key.webp"; then
+              echo "Original brand image saved locally: $key"
+            else
+              echo "::warning::Original brand image unavailable: $key"
+            fi
+            rm -f "$d/$key.tmp"
+          }
+          python3 -m pip install --quiet Pillow
+          fetch_raster primapack 'https://cdn.vseinstrumenti.ru/imgtmb/420x180/img/makes/2079032.jpg'
+          fetch_raster sate 'https://cdn.vseinstrumenti.ru/imgtmb/420x180/img/makes/2091241.jpg'
       - name: Deploy only owned directories with backup
         shell: bash
         env:
@@ -108,6 +126,16 @@ jobs:
             cp -- "$photos/$asset" "$target/$asset"
             cmp -s "$photos/$asset" "$target/$asset"
           done
+          # Keep previous local brand images when an upstream download is unavailable.
+          oldbrands="$root/local/templates/lekratto/assets/brands"
+          newbrands="$stage/templates/lekratto/assets/brands"
+          mkdir -p "$newbrands"
+          if [ -d "$oldbrands" ] && [ ! -L "$oldbrands" ]; then
+            for asset in "$oldbrands"/*.svg "$oldbrands"/*.webp "$oldbrands"/*.png; do
+              [ -f "$asset" ] && [ ! -L "$asset" ] || continue
+              [ -e "$newbrands/$(basename "$asset")" ] || cp -- "$asset" "$newbrands/"
+            done
+          fi
           echo "HD assets validated and preserved in staging"
           for p in templates/lekratto lekratto-preview; do
             touch "$stage/$p/.lekratto-managed"
