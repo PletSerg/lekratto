@@ -17,6 +17,7 @@ jobs:
       - name: Public DNS TLS and HTTP diagnostics
         shell: bash
         run: |
+          set +e
           set -uo pipefail
           host=lecratto.webtm.ru
           echo "LK_DNS_SYSTEM"
@@ -28,13 +29,21 @@ jobs:
               dig "${args[@]}" "$host" "$type" +time=3 +tries=1 +noall +answer +comments || true
             done
           done
+          echo "LK_AUTHORITATIVE_DNS"
+          dig webtm.ru NS +time=3 +tries=1 +short || true
+          for ns in $(dig webtm.ru NS +time=3 +tries=1 +short); do
+            echo "LK_AUTH_NS $ns"
+            dig "@$ns" "$host" A +norecurse +time=3 +tries=1 +noall +answer +authority +comments || true
+          done
+          echo "LK_ALTERNATE_SPELLING"
+          dig lekratto.webtm.ru A +time=3 +tries=1 +noall +answer +comments || true
           echo "LK_TLS"
           d=$(mktemp -d)
           trap 'rm -rf "$d"' EXIT
           timeout 20 openssl s_client -connect "$host:443" -servername "$host" -verify_hostname "$host" -verify_return_error -showcerts </dev/null > "$d/tls" 2>&1
           rc=$?
           echo "LK_TLS_EXIT=$rc"
-          grep -E 'Verify return code|Verification|Protocol|Cipher|verify error' "$d/tls" || true
+          grep -Ei 'Verify return code|Verification|Protocol|Cipher|verify error|name or service|lookup|connect|error' "$d/tls" | head -n 15 || true
           openssl x509 -in "$d/tls" -noout -subject -issuer -dates -ext subjectAltName 2>/dev/null || true
           for url in "http://$host/" "https://$host/" "https://$host/local/lekratto-preview/" "https://$host/local/lekratto-preview/?catalog=1" "https://$host/local/templates/lekratto/template_styles.css"; do
             echo "LK_HTTP $url"
@@ -46,7 +55,9 @@ jobs:
             fi
             rm -f "$d/body"
           done
+          exit 0
       - name: Read-only SSH diagnostics
+        if: always()
         shell: bash
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -74,6 +85,8 @@ jobs:
           df -Pk "$root" | awk 'NR==2 {print "LK_FREE_KIB="$4}'
           echo "LK_SERVER_DNS"
           getent ahosts lecratto.webtm.ru || true
+          echo "LK_LOCAL_VHOST_HTTP"
+          curl --noproxy '*' -sS --connect-timeout 4 --max-time 10 --resolve lecratto.webtm.ru:80:127.0.0.1 -o /dev/null -w 'http=%{http_code} total=%{time_total}\n' http://lecratto.webtm.ru/local/lekratto-preview/ || true
           echo "LK_SERVER_HTTP"
           curl --noproxy '*' -sS -L --connect-timeout 8 --max-time 20 -o /dev/null -w 'http=%{http_code} ssl=%{ssl_verify_result} total=%{time_total}\n' https://lecratto.webtm.ru/local/lekratto-preview/ || true
           php <<'PHP'
