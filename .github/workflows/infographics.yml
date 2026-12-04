@@ -27,6 +27,23 @@ jobs:
           python -m playwright install --with-deps chromium
           php -l local/lekratto-infographics/export.php
           python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(); page=b.new_page(); page.set_content("<h1>Renderer ready</h1>"); assert page.locator("h1").inner_text()=="Renderer ready"; b.close(); p.stop()'
+      - name: Regression test full renderer before SSH
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, io, json, os
+          from PIL import Image
+          from pathlib import Path
+          b=io.BytesIO()
+          Image.new('RGB',(320,540),'white').save(b,'PNG')
+          img=base64.b64encode(b.getvalue()).decode()
+          names=['Таблетки для очистки кофемашин 4 шт.', 'Средство для комплексной очистки автоматических кофемашин и профессионального оборудования от кофейных масел и загрязнений', 'Фильтр ABC-'+'1234567890'*8]
+          rows=[dict(id=i+1,name=n,category='Средства для ухода за кофемашинами',article='TEST-'+str(i),image=img,description='Объём: 250 мл',attributes={'Назначение':['Очистка кофемашин'],'Совместимость':['Автоматические и профессиональные кофемашины'],'Вес':['250 г'],'Тип':['Средство для очистки']} if i!=2 else {}) for i,n in enumerate(names)]
+          Path(os.environ['RUNNER_TEMP'],'layout-test.json').write_text(json.dumps(rows,ensure_ascii=False))
+          PY
+          python local/lekratto-infographics/render.py "$RUNNER_TEMP/layout-test.json" "$RUNNER_TEMP/layout-test-output" --self-test
+          test "$(find "$RUNNER_TEMP/layout-test-output" -name '*.webp' | wc -l)" -eq 3
       - name: Export 20 products over SSH
         shell: bash
         env:
