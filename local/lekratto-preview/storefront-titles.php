@@ -2,7 +2,18 @@
 // Lekratto storefront titles: remove only redundant Ozon-style search tails.
 // Source iblock NAME, Ozon synchronization and Product Sets signatures stay unchanged.
 if (!defined('LEKRATTO_PREVIEW')) { http_response_code(404); exit; }
+function lk_title_dictionary() {
+    static $map = null;
+    if ($map === null) $map = require __DIR__.'/storefront-titles-map.php';
+    return $map;
+}
 function lk_storefront_name($name) {
+    $name = trim((string)$name);
+    $map = lk_title_dictionary();
+    if (array_key_exists($name, $map)) return $map[$name];
+    return lk_storefront_name_fallback($name);
+}
+function lk_storefront_name_fallback($name) {
     $name = trim((string)$name);
     if ($name === '') return $name;
     // Exact correction of a duplicated imported title (including missing space).
