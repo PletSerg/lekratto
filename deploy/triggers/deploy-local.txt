@@ -10,3 +10,5 @@ Deploy reversible Ozon title cleanup on storefront 2026-12-04
 
 Fix duplicate TOPPITS storefront title and regression tests 2026-12-04
 Deploy live brand navigation and counts 2026-12-04
+
+Deploy Product Titles v2 full live catalog dictionary and coverage audit
