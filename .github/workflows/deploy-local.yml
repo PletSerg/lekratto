@@ -101,6 +101,22 @@ jobs:
           grep -q 'data-product-id=' "$dir/preview"
           curl -fsS --max-time 25 "$base/local/lekratto-preview/?catalog=1" -o "$dir/catalog"
           grep -q 'data-product-id=' "$dir/catalog"
+          for category in 'Кофе и уход за кофемашинами' 'Кулинарные принадлежности' 'Хранение и упаковка' 'Термопосуда и товары для пикника' 'Чай и сервировка' 'Носки и аксессуары' 'Хозяйственные товары' 'Товары для дома и декор'; do
+            grep -Fq "$category" "$dir/preview"
+            grep -Fq "$category" "$dir/catalog"
+          done
+          total=0
+          for id in {900001..900008}; do
+            curl -fsS --max-time 25 "$base/local/lekratto-preview/?section=$id" -o "$dir/group-$id"
+            count=$(grep -oE 'Найдено: [0-9]+' "$dir/group-$id" | head -n1 | grep -oE '[0-9]+')
+            test "$count" -gt 0
+            total=$((total+count))
+            echo "Storefront category $id: $count"
+          done
+          expected=$(grep -oE 'Найдено: [0-9]+' "$dir/catalog" | head -n1 | grep -oE '[0-9]+')
+          test "$total" -eq "$expected"
+          echo "Eight flat categories verified; total: $total"
+
           product=$(grep -oE 'data-product-id="[0-9]+"' "$dir/catalog" | head -n 1 | tr -cd '0-9')
           test -n "$product"
           curl -fsS --max-time 25 "$base/local/lekratto-preview/?product=$product" -o "$dir/detail"
