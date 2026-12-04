@@ -50,6 +50,21 @@ jobs:
               $s=CIBlockSection::GetCount(['IBLOCK_ID'=>$id,'CHECK_PERMISSIONS'=>'N']);
               echo json_encode(['id'=>$id,'type'=>$b['IBLOCK_TYPE_ID'],'code'=>$b['CODE'],'name'=>$b['NAME'],'elements'=>$n,'sections'=>$s],JSON_UNESCAPED_UNICODE).PHP_EOL;
           }
+          echo "PRODUCT_INVENTORY_BEGIN".PHP_EOL;
+          $blocks=CIBlock::GetList([],['CODE'=>'ozon_670589','CHECK_PERMISSIONS'=>'N']);
+          while ($block=$blocks->Fetch()) {
+              $bid=(int)$block['ID'];
+              $sections=[];
+              $sr=CIBlockSection::GetList(['ID'=>'ASC'],['IBLOCK_ID'=>$bid,'CHECK_PERMISSIONS'=>'N'],false,['ID','NAME','IBLOCK_SECTION_ID']);
+              while ($sec=$sr->Fetch()) $sections[(int)$sec['ID']]=['name'=>$sec['NAME'],'parent'=>(int)$sec['IBLOCK_SECTION_ID']];
+              $rs=CIBlockElement::GetList(['ID'=>'ASC'],['IBLOCK_ID'=>$bid,'CHECK_PERMISSIONS'=>'N'],false,false,['ID','NAME','IBLOCK_SECTION_ID','XML_ID']);
+              while ($item=$rs->Fetch()) {
+                  $sid=(int)$item['IBLOCK_SECTION_ID'];$path=[];$depth=0;
+                  while ($sid && isset($sections[$sid]) && ++$depth<10) {$path[]=$sections[$sid]['name'];$sid=$sections[$sid]['parent'];}
+                  echo 'PRODUCT_JSON '.json_encode(['id'=>(int)$item['ID'],'name'=>$item['NAME'],'section'=>implode(' / ',array_reverse($path)),'xml_id'=>$item['XML_ID']],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE).PHP_EOL;
+              }
+          }
+          echo "PRODUCT_INVENTORY_END".PHP_EOL;
           if (\Bitrix\Main\Loader::includeModule('sale')) {
               echo 'Orders: '.\Bitrix\Sale\Internals\OrderTable::getCount().PHP_EOL;
               echo 'Basket rows: '.\Bitrix\Sale\Internals\BasketTable::getCount().PHP_EOL;
