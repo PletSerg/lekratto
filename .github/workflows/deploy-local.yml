@@ -158,6 +158,9 @@ jobs:
           for asset in hero-hd.webp care-hd.webp category-tabs-hd.webp category-descale-hd.webp category-milk-hd.webp category-kit-hd.webp category-filter-hd.webp category-auto-hd.webp category-portafilter-hd.webp category-oils-hd.webp category-accessories-hd.webp category-all-hd.webp product-tabs-demo-hd.webp product-descale-demo-hd.webp product-milk-demo-hd.webp product-kit-demo-hd.webp product-filter-demo-hd.webp promo-care-hd.webp promo-guide-hd.webp promo-oils-hd.webp promo-descale-hd.webp promo-milk-hd.webp; do
             sha256sum -- "$asset" | sed 's/^/HD_SHA256 /'
           done
+          test -f "$root/local/lekratto-preview/brand-photo-inventory.php"
+          php -l "$root/local/lekratto-preview/brand-photo-inventory.php"
+          echo "Brand photo inventory CLI deployed"
           php "$root/local/lekratto-preview/titles-audit.php"
           php "$root/local/lekratto-preview/sets/install.php"
           trap - ERR
@@ -169,6 +172,10 @@ jobs:
           timeout --kill-after=5s 65s curl -fsS --retry 2 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 20 --retry-max-time 60 "$base/local/lekratto-preview/" -o "$dir/preview"
           grep -q 'Предпросмотр шаблона' "$dir/preview"
           grep -q 'data-product-id=' "$dir/preview"
+          grep -Fq 'id="brands"' "$dir/preview"
+          inventory_status=$(curl -sS --connect-timeout 10 --max-time 20 -o /dev/null -w '%{http_code}' "$base/local/lekratto-preview/brand-photo-inventory.php")
+          test "$inventory_status" = 404
+          echo "Brand photo inventory HTTP access denied as expected"
           grep -Fq 'id="lk-menu" hidden' "$dir/preview"
           grep -Fq 'aria-controls="lk-menu"' "$dir/preview"
           for id in {900001..900008}; do
