@@ -9,3 +9,4 @@ Deploy Product Sets UNCLASSIFIED filter correction 2026-12-04
 Deploy reversible Ozon title cleanup on storefront 2026-12-04
 
 Fix duplicate TOPPITS storefront title and regression tests 2026-12-04
+Deploy live brand navigation and counts 2026-12-04
