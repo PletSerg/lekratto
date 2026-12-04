@@ -1,1 +1,1 @@
-Pilot v2.1: Python 3.12 binary dependencies and layout fixes; 20 products; read-only
+Pilot v2.2: Ubuntu 24.04, Python 3.12, Chromium smoke test; 20 products; read-only
