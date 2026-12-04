@@ -5,3 +5,4 @@ Retry after SSH Secrets configuration
 Retry after verified Timeweb host key update
 
 Inspect existing document root entries
+Full public DNS TLS HTTP and read-only Bitrix diagnostics 2026-12-04
