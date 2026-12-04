@@ -6,3 +6,4 @@ Retry after verified Timeweb host key update
 
 Inspect existing document root entries
 Full public DNS TLS HTTP and read-only Bitrix diagnostics 2026-12-04
+Retry diagnostics with DNS failure handling and authoritative DNS 2026-12-04
