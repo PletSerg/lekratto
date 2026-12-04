@@ -107,7 +107,7 @@ jobs:
           done
           total=0
           for id in {900001..900008}; do
-            echo "Checking HD asset: $asset.webp"
+            echo "Checking storefront category: $id"
             curl -fsS --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 --retry-max-time 240 "$base/local/lekratto-preview/?section=$id" -o "$dir/group-$id"
             count=$(grep -oE 'Найдено: [0-9]+' "$dir/group-$id" | head -n1 | grep -oE '[0-9]+')
             test "$count" -gt 0
@@ -125,6 +125,7 @@ jobs:
           curl -fsS --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 --retry-max-time 240 "$base/local/templates/lekratto/template_styles.css" -o /dev/null
           curl -fsS --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 --retry-max-time 240 "$base/local/templates/lekratto/assets/store.js" -o /dev/null
           for asset in hero-hd care-hd category-tabs-hd category-descale-hd category-milk-hd category-kit-hd category-filter-hd category-auto-hd category-portafilter-hd category-oils-hd category-accessories-hd category-all-hd product-tabs-demo-hd product-descale-demo-hd product-milk-demo-hd product-kit-demo-hd product-filter-demo-hd promo-care-hd promo-guide-hd promo-oils-hd promo-descale-hd promo-milk-hd; do
+            echo "Checking HD asset: $asset.webp"
             curl -fsS --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 --retry-max-time 240 "$base/local/templates/lekratto/assets/photos/$asset.webp" -o "$dir/$asset.webp"
             actual=$(sha256sum "$dir/$asset.webp" | cut -d' ' -f1)
             expected=$(remote "sha256sum '/home/c/ct84415/lekratto/public_html/local/templates/lekratto/assets/photos/$asset.webp'" | cut -d' ' -f1)
