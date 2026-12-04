@@ -1,1 +1,1 @@
-Pilot v2: reference-style composition, 20 real products, no database writes
+Pilot v2.1: Python 3.12 binary dependencies and layout fixes; 20 products; read-only
