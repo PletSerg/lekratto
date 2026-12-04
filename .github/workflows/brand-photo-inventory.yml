@@ -1,6 +1,10 @@
 name: Extract Lekratto brand photo candidates
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: ['Deploy Lekratto local']
+    types: [completed]
+    branches: [main]
   push:
     branches: [main]
     paths: ['deploy/triggers/brand-photo-inventory.txt']
@@ -11,6 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   inventory:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
