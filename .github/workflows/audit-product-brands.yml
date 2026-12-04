@@ -1,0 +1,69 @@
+name: Audit Lekratto product brands
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/audit-product-brands.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lekratto-server
+  cancel-in-progress: false
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read live catalog brand characteristics
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
+            [[ -n "${!name}" ]] || exit 1
+          done
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          timeout --kill-after=5s 90s ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -l "$SSH_USER" -- "$SSH_HOST" php <<'PHP'
+          <?php
+          $_SERVER['DOCUMENT_ROOT']='/home/c/ct84415/lekratto/public_html';
+          define('NO_KEEP_STATISTIC',true);
+          define('NOT_CHECK_PERMISSIONS',true);
+          require $_SERVER['DOCUMENT_ROOT'].'/bitrix/modules/main/include/prolog_before.php';
+          if (!\Bitrix\Main\Loader::includeModule('iblock')) exit(1);
+          $b=CIBlock::GetList([],['TYPE'=>'lekratto_ozon','CODE'=>'ozon_670589','CHECK_PERMISSIONS'=>'N'])->Fetch();
+          if (!$b) exit(1);
+          $bid=(int)$b['ID'];
+          $sections=[];
+          $rs=CIBlockSection::GetList([],['IBLOCK_ID'=>$bid,'CHECK_PERMISSIONS'=>'N'],false,['ID','NAME']);
+          while($s=$rs->Fetch()) $sections[(int)$s['ID']]=$s['NAME'];
+          $rs=CIBlockElement::GetList(['ID'=>'ASC'],['IBLOCK_ID'=>$bid,'CHECK_PERMISSIONS'=>'N'],false,false,['ID','NAME','IBLOCK_SECTION_ID','PROPERTY_OZON_OFFER_ID']);
+          $count=0;$summary=[];$defs=[];
+          $pr=CIBlockProperty::GetList([],['IBLOCK_ID'=>$bid]);
+          while($v=$pr->Fetch()){
+            if(strpos($v['CODE'],'OZON_ATTR_')!==0)continue;
+            if(preg_match('/бренд|торговая марка|товарный знак|производител|brand|manufacturer/iu',$v['NAME']))$defs[$v['CODE']]=$v['NAME'];
+          }
+          echo 'LK_BRAND_FIELDS '.json_encode($defs,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+          while($p=$rs->Fetch()){
+            $attrs=[];
+            $pr=CIBlockElement::GetProperty($bid,(int)$p['ID'],[],[]);
+            while($v=$pr->Fetch()){
+              if(isset($defs[$v['CODE']])&&is_scalar($v['VALUE'])&&trim((string)$v['VALUE'])!=='')$attrs[$defs[$v['CODE']]][]=(string)$v['VALUE'];
+            }
+            foreach($attrs as $k=>$values)foreach(array_unique($values) as $val)$summary[$k][$val]=($summary[$k][$val]??0)+1;
+            echo 'LK_BRAND '.json_encode(['id'=>(int)$p['ID'],'category'=>$sections[(int)$p['IBLOCK_SECTION_ID']]??'', 'name'=>$p['NAME'],'article'=>(string)$p['PROPERTY_OZON_OFFER_ID_VALUE'],'attributes'=>$attrs],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR).PHP_EOL;
+            $count++;
+          }
+          echo 'LK_BRAND_SUMMARY '.json_encode($summary,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+          echo 'LK_BRAND_TOTAL '.$count.PHP_EOL;
+          if (!$count) exit(1);
+          PHP
