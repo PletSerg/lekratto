@@ -1,0 +1,81 @@
+name: Lekratto Coffee Care collection
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/infographics-coffee.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lekratto-server
+  cancel-in-progress: false
+jobs:
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install renderer
+        run: |
+          python --version
+          python -m pip install --only-binary=:all: playwright==1.51.0 Pillow==11.1.0 rembg==2.0.61 onnxruntime==1.20.1
+          python -c 'from PIL import features; assert features.check("jpg") and features.check("webp")'
+          python -m py_compile local/lekratto-infographics/render.py local/lekratto-infographics/visuals.py
+          python -c 'from rembg import new_session; new_session("u2netp", providers=["CPUExecutionProvider"])'
+          python -m playwright install --with-deps chromium
+          php -l local/lekratto-infographics/export-coffee.php
+          python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(); page=b.new_page(); page.set_content("<h1>Renderer ready</h1>"); assert page.locator("h1").inner_text()=="Renderer ready"; b.close(); p.stop()'
+      - name: Regression test full renderer before SSH
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, io, json, os
+          from PIL import Image
+          from pathlib import Path
+          b=io.BytesIO()
+          Image.new('RGB',(320,540),'white').save(b,'PNG')
+          img=base64.b64encode(b.getvalue()).decode()
+          names=['Таблетки для очистки кофемашин 4 шт.', 'Средство для комплексной очистки автоматических кофемашин и профессионального оборудования от кофейных масел и загрязнений', 'Фильтр ABC-'+'1234567890'*8]
+          rows=[dict(id=i+1,name=n,category='Средства для ухода за кофемашинами',article='TEST-'+str(i),image=img,description='Объём: 250 мл',attributes={'Назначение':['Очистка кофемашин'],'Совместимость':['Автоматические и профессиональные кофемашины'],'Вес':['250 г'],'Тип':['Средство для очистки']} if i!=2 else {}) for i,n in enumerate(names)]
+          Path(os.environ['RUNNER_TEMP'],'layout-test.json').write_text(json.dumps(rows,ensure_ascii=False))
+          PY
+          python local/lekratto-infographics/render.py "$RUNNER_TEMP/layout-test.json" "$RUNNER_TEMP/layout-test-output" --self-test --coffee
+          test "$(find "$RUNNER_TEMP/layout-test-output" -name '*.webp' | wc -l)" -eq 3
+      - name: Export all coffee care products over SSH
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" 'php' < local/lekratto-infographics/export-coffee.php > "$RUNNER_TEMP/products.json"
+      - name: Render and verify pilot
+        run: |
+          set -euo pipefail
+          python local/lekratto-infographics/render.py "$RUNNER_TEMP/products.json" pilot --coffee
+          python -c 'import json; r=json.load(open("pilot/report.json")); print("Count:",r["count"],"Seconds:",r["seconds"],"Facts:",sum(len(p["facts"]) for p in r["products"])); assert r["count"]>0 and not r["failures"]'
+      - name: Verify complete category coverage
+        run: |
+          python -c 'import json,os,pathlib; source=json.load(open(os.environ["RUNNER_TEMP"]+"/products.json")); report=json.load(open("pilot/report.json")); assert {p["id"] for p in source}=={p["id"] for p in report["products"]}; assert len(list(pathlib.Path("pilot").glob("*.webp")))==len(source); print("Verified category:",len(source))'
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('pilot/report.json') != ''
+        with:
+          name: lekratto-coffee-care-real-products
+          path: pilot/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Remove temporary source data
+        if: always()
+        run: rm -f "$RUNNER_TEMP/products.json"
