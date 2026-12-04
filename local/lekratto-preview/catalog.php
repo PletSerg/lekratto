@@ -1,6 +1,7 @@
 <?php
 if (!defined('LEKRATTO_PREVIEW')) { http_response_code(404); exit; }
 require __DIR__.'/sets/lib.php';
+require __DIR__.'/storefront-titles.php';
 function lk_url($params=[]){return '/local/lekratto-preview/'.($params?'?'.http_build_query($params):'');}
 function lk_real_photo($src,$class='lk-product-image',$alt=''){
     return $src?'<img class="'.lk_e($class).'" src="'.lk_e($src).'" alt="'.lk_e($alt).'" loading="lazy" decoding="async">':'<span class="lk-muted lk-no-photo">Фото уточняется</span>';
@@ -16,7 +17,7 @@ function lk_price($id){
 function lk_card($p){ ?>
 <article class="lk-product" data-product-id="<?=$p['ID']?>"><a class="lk-product-art" href="<?=lk_e(lk_url(['product'=>$p['ID']]))?>"><?=lk_real_photo($p['PHOTO'],'lk-product-image',$p['NAME'])?></a><div class="lk-product-copy"><a href="<?=lk_e(lk_url(['product'=>$p['ID']]))?>"><strong><?=lk_e($p['NAME'])?></strong></a><span class="lk-price"><?=lk_e($p['PRICE_TEXT'])?></span><span class="lk-muted">Наличие уточняется</span><a class="lk-product-link" href="<?=lk_e(lk_url(['product'=>$p['ID']]))?>">Подробнее →</a></div></article>
 <?php }
-function lk_row($p){$p['ID']=(int)$p['ID'];$p['PHOTO']=lk_file($p['PREVIEW_PICTURE']?:$p['DETAIL_PICTURE']);$p['PRICE_TEXT']=lk_price($p['ID']);return $p;}
+function lk_row($p){$p['NAME']=lk_storefront_name($p['NAME']);$p['ID']=(int)$p['ID'];$p['PHOTO']=lk_file($p['PREVIEW_PICTURE']?:$p['DETAIL_PICTURE']);$p['PRICE_TEXT']=lk_price($p['ID']);return $p;}
 function lk_detail($p){ ?>
 <section class="lk-section" id="products"><div class="lk-detail"><div><div class="lk-detail-main"><?=lk_real_photo($p['PHOTO'],'lk-product-image',$p['NAME'])?></div><div class="lk-detail-gallery"><?php foreach($p['GALLERY'] as $src):?><a href="<?=lk_e($src)?>"><?=lk_real_photo($src)?></a><?php endforeach;?></div></div><div><h1><?=lk_e($p['NAME'])?></h1><p class="lk-muted">Артикул: <?=lk_e($p['ARTICLE'])?></p><p class="lk-price"><?=lk_e($p['PRICE_TEXT'])?></p><p>Наличие уточняется. Оформление заказа пока недоступно.</p><a class="lk-catalog" href="<?=lk_e(lk_url(['catalog'=>1,'section'=>(int)$p['IBLOCK_SECTION_ID']]))?>">В раздел каталога</a></div></div><?php if(!empty($p['SET_COMPONENTS'])):?><h2>Состав набора</h2><ul><?php foreach($p['SET_COMPONENTS'] as $part):?><li><a href="<?=lk_e(lk_url(['product'=>$part['ID']]))?>"><?=lk_e($part['NAME'])?></a> × <?=$part['QTY']?></li><?php endforeach;?></ul><?php endif;?><h2>Описание</h2><p class="lk-description"><?=lk_e($p['DETAIL_TEXT'])?></p><h2>Характеристики</h2><dl class="lk-specs"><?php foreach($p['ATTRS'] as $name=>$value):?><dt><?=lk_e($name)?></dt><dd><?=lk_e(implode(', ',$value))?></dd><?php endforeach;?></dl></section>
 <?php }
@@ -78,7 +79,7 @@ try {
             }
             $detail['GALLERY']=array_unique($detail['GALLERY']);
             $detail['SET_COMPONENTS']=[];
-            if($setsReady){$meta=lks_get($bid,$productId);$detail['SET_TYPE']=lks_type($meta);if(($meta['LK_SET_VERIFIED']??'')==='Y'&&($meta['LK_SET_SOURCE']??'')===lks_signature($p['NAME']))foreach(lks_items($meta) as $part){$component=lks_element($bid,(int)$part['id']);if($component)$detail['SET_COMPONENTS'][]=['ID'=>(int)$component['ID'],'NAME'=>$component['NAME'],'QTY'=>(int)$part['qty']];}}
+            if($setsReady){$meta=lks_get($bid,$productId);$detail['SET_TYPE']=lks_type($meta);if(($meta['LK_SET_VERIFIED']??'')==='Y'&&($meta['LK_SET_SOURCE']??'')===lks_signature($p['NAME']))foreach(lks_items($meta) as $part){$component=lks_element($bid,(int)$part['id']);if($component)$detail['SET_COMPONENTS'][]=['ID'=>(int)$component['ID'],'NAME'=>lk_storefront_name($component['NAME']),'QTY'=>(int)$part['qty']];}}
         } else http_response_code(404);
     } else {
         if ($sectionId) { $ids=$groupSections[$sectionId]??[]; if($ids) $filter+=['SECTION_ID'=>$ids,'INCLUDE_SUBSECTIONS'=>'N']; else $filter['ID']=0; }
