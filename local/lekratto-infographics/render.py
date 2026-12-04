@@ -46,15 +46,20 @@ with sync_playwright() as pw:
             im=ImageOps.exif_transpose(im).convert('RGB'); im.thumbnail((1500,1500))
             buf=io.BytesIO(); im.save(buf,format='PNG')
         data='data:image/png;base64,'+base64.b64encode(buf.getvalue()).decode()
-        markup=''.join('<div class="fact"><div class="label">'+esc(n)+'</div><div class="value">'+esc(v)+'</div></div>' for _,n,v,_ in f)
-        values={'variant':variant(p),'category':esc(p['category']),'name':esc(p['name']),'image':data,'facts':markup,'article':esc(p['article'])}
+        hero=next((x for x in f if re.search(r'\d',x[2]) and any(k in x[1].lower() for k in ['вес','масса','объем','объём','количество'])),None)
+        side=[x for x in f if x!=hero][:3]
+        markup=''.join('<div class="fact"><div class="label">'+esc(n)+'</div><div class="value">'+esc(v)+'</div></div>' for _,n,v,_ in side)
+        hero_markup=('<div class="value">'+esc(hero[2])+'</div><div class="label">'+esc(hero[1])+'</div>') if hero else ''
+        values={'variant':variant(p),'category':esc(p['category']),'name':esc(p['name']),'image':data,'facts':markup,'hero':hero_markup,'article':esc(p['article'])}
         doc=re.sub(r'\{\{(\w+)\}\}',lambda m:values[m[1]],template)
         page.set_content(doc,wait_until='load'); page.evaluate('document.fonts.ready')
         layout=page.evaluate("""() => {
           const name=document.querySelector('.name');
-          for(let size=54;name.scrollHeight>250&&size>28;size-=2)name.style.fontSize=size+'px';
+          for(let size=68;name.getBoundingClientRect().height>260||name.scrollHeight>260;size-=2){if(size<30)break;name.style.fontSize=size+'px';}
           const canvas=document.querySelector('.canvas'), photo=document.querySelector('.photo');
-          return {overflow:canvas.scrollHeight>1600||canvas.scrollWidth>1200||name.scrollHeight>250||photo.clientHeight<250,loaded:document.querySelector('img').naturalWidth>0};
+          const facts=document.querySelector('.facts'), hero=document.querySelector('.hero-fact'), footer=document.querySelector('.footer');
+          const bounds=el=>el.getBoundingClientRect();
+          return {overflow:canvas.scrollHeight>1600||canvas.scrollWidth>1200||bounds(name).bottom>bounds(photo).top||bounds(facts).bottom>bounds(footer).top||(hero.textContent.trim()&&bounds(hero).top<bounds(photo).bottom)||photo.clientHeight<250,loaded:document.querySelector('img').naturalWidth>0};
         }""")
         if layout['overflow'] or not layout['loaded']: raise RuntimeError('Layout failure '+str(p['id']))
         png=page.screenshot()
