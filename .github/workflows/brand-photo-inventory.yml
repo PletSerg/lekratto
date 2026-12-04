@@ -1,0 +1,43 @@
+name: Extract Lekratto brand photo candidates
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/brand-photo-inventory.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lekratto-server
+  cancel-in-progress: false
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read original product photos
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
+            [[ -n "${!name}" ]] || exit 1
+          done
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          timeout --kill-after=5s 90s ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -l "$SSH_USER" -- "$SSH_HOST" 'php /home/c/ct84415/lekratto/public_html/local/lekratto-preview/brand-photo-inventory.php' > "$dir/photos.log"
+          grep '^LK_PHOTO ' "$dir/photos.log" | sed 's/^LK_PHOTO //' > brand-photos.jsonl
+          test -s brand-photos.jsonl
+          python3 -c 'import json,collections; rows=[json.loads(l) for l in open("brand-photos.jsonl")]; print(collections.Counter(r["brand"] for r in rows)); print("Product photos:",sum(len(r["photos"]) for r in rows))'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brand-photo-inventory
+          path: brand-photos.jsonl
+          retention-days: 7
