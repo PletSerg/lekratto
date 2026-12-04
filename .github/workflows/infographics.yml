@@ -50,6 +50,7 @@ jobs:
           test "$(find pilot -name '*.webp' | wc -l)" -eq 20
           python -c 'import json; r=json.load(open("pilot/report.json")); print("Count:",r["count"],"Seconds:",r["seconds"],"Facts:",sum(len(p["facts"]) for p in r["products"])); assert r["count"]==20'
       - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('pilot/report.json') != ''
         with:
           name: lekratto-infographics-pilot
           path: pilot/
