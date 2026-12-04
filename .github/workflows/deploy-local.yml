@@ -35,6 +35,24 @@ jobs:
           }
           echo "Storefront title regression tests passed".PHP_EOL;
           PHP
+      - name: Fetch sourced brand artwork
+        shell: bash
+        run: |
+          set -euo pipefail
+          d=local/templates/lekratto/assets/brands
+          mkdir -p "$d"
+          fetch_logo() {
+            local name="$1" url="$2"
+            if curl -fsSL --retry 2 --connect-timeout 10 --max-time 25 "$url" -o "$d/$name.tmp" && python3 -c 'import sys,xml.etree.ElementTree as E; r=E.parse(sys.argv[1]).getroot(); assert r.tag.split("}")[-1]=="svg"; assert not any(e.tag.split("}")[-1] in ("script","foreignObject") for e in r.iter())' "$d/$name.tmp"; then
+              mv "$d/$name.tmp" "$d/$name.svg"
+              echo "Brand artwork retrieved: $name"
+            else
+              rm -f "$d/$name.tmp"
+              echo "::warning::Brand artwork unavailable: $name; using text fallback"
+            fi
+          }
+          fetch_logo melitta 'https://upload.wikimedia.org/wikipedia/commons/6/69/Logo_Melitta_%28Marke%29.svg'
+          fetch_logo toppits 'https://upload.wikimedia.org/wikipedia/commons/5/51/Logo_Melitta_Toppits.svg'
       - name: Deploy only owned directories with backup
         shell: bash
         env:
