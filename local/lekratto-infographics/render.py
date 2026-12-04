@@ -11,7 +11,10 @@ template=(root/'template.html').read_text()
 out=Path(sys.argv[2]); out.mkdir(parents=True,exist_ok=True)
 rows=json.loads(Path(sys.argv[1]).read_text())
 test_mode='--self-test' in sys.argv[3:]
-expected=3 if test_mode else 20
+coffee_mode='--coffee' in sys.argv[3:]
+expected=3 if test_mode else len(rows) if coffee_mode else 20
+assert expected>0
+if coffee_mode: template=(root/'coffee.html').read_text()
 assert len(rows)==expected and len({p['id'] for p in rows})==expected
 esc=lambda s:html.escape(str(s),quote=True)
 priority=['объем','объём','количество','вес','масса','назначение','совместимость','материал','размер','тип','форма','ресурс','комплектация']
@@ -19,6 +22,7 @@ def facts(p):
     candidates=[]
     for name, vals in p['attributes'].items():
         n=name.lower()
+        if coffee_mode and (re.search(r'упаков|завод|транспорт|логист|брутто|габарит|срок годности',n) and not re.fullmatch(r'количество (?:таблеток|саше|пакетиков) в упаковке(?:, шт\.?)?',n)): continue
         if any(x in n for x in ['упаковки','упаковка','логист','артикул','штрихкод','код товара','бренд','страна','гарантия']): continue
         score=next((i for i,x in enumerate(priority) if x in n),99)
         v=', '.join(dict.fromkeys(str(x).strip() for x in vals if str(x).strip()))
@@ -32,6 +36,12 @@ def facts(p):
         for match in re.finditer(r'(Объ[её]м|Масса|Вес|Количество)\s*[:—]\s*(\d+(?:[.,]\d+)?\s*(?:мл|л|кг|г|шт\.?))(?=\s|[,;.)]|$)',p['description'],re.I):
             if not any(c[1].lower()==match[1].lower() for c in candidates):
                 candidates.append((50,match[1],match[2],'description'))
+    if coffee_mode:
+        candidates=[c for c in candidates if not re.search(r'упаков|завод|брутто|транспорт|логист',c[1].lower()) or re.search(r'количество (таблеток|саше|пакетиков)',c[1].lower())]
+        candidates=[c for c in candidates if c[1].lower() not in ('тип','форма')]
+        unique={}
+        for c in sorted(candidates,key=lambda x:x[0]): unique.setdefault(c[2].casefold(),c)
+        return list(unique.values())[:4]
     return sorted(candidates,key=lambda x:x[0])[:4]
 def variant(p):
     n=(p['category']+' '+p['name']).lower()
@@ -51,13 +61,17 @@ with sync_playwright() as pw:
                 obj,cutout_mode=cutout(im,test_mode)
             colors=palette(obj)
             data=uri(obj)
-            background,scene_name=scene(os.environ.get('LEKRATTO_SCENES',str(root/'assets'/'backgrounds')),variant(p))
+            if coffee_mode:
+                (out/'originals').mkdir(exist_ok=True)
+                (out/'originals'/f"{p['id']}.img").write_bytes(base64.b64decode(p['image'],validate=True))
+                (out/'originals'/f"{p['id']}.json").write_text(json.dumps({k:v for k,v in p.items() if k!='image'},ensure_ascii=False,indent=2))
+            background,scene_name=('', 'coffee-clean-neutral') if coffee_mode else scene(os.environ.get('LEKRATTO_SCENES',str(root/'assets'/'backgrounds')),variant(p))
             hero=next((x for x in f if re.search(r'\d',x[2]) and any(k in x[1].lower() for k in ['вес','масса','объем','объём','количество'])),None)
             side=[x for x in f if x!=hero][:3]
             f=side+([hero] if hero else [])
             markup=''.join('<div class="fact">'+icon(n,v)+'<div class="label">'+esc(n)+'</div><div class="value">'+esc(v)+'</div></div>' for _,n,v,_ in side)
             hero_markup=('<div class="value">'+esc(hero[2])+'</div><div class="label">'+esc(hero[1])+'</div>') if hero else ''
-            values={'variant':variant(p),'category':esc(p['category']),'name':esc(p['name']),'image':data,'facts':markup,'hero':hero_markup,'article':esc(p['article']),'background':background,'scene_class':'has-photo' if background else '',**colors}
+            values={'variant':variant(p),'category':esc('Уход за кофемашинами' if coffee_mode else p['category']),'name':esc(p['name']),'image':data,'facts':markup,'hero':hero_markup,'article':esc(p['article']),'background':background,'scene_class':'has-photo' if background else '',**colors}
             doc=re.sub(r'\{\{(\w+)\}\}',lambda m:values[m[1]],template)
             page.set_content(doc,wait_until='load'); page.evaluate('document.fonts.ready')
             layout=page.evaluate("""() => {
@@ -114,7 +128,7 @@ with sync_playwright() as pw:
             with Image.open(io.BytesIO(png)) as im:
                 assert im.size==(1200,1600)
                 im.save(target,'WEBP',quality=88,method=4)
-            report.append({'id':p['id'],'name':p['name'],'article':p['article'],'category':p['category'],'template':variant(p),'facts':[{'label':n,'value':v,'source':s} for _,n,v,s in f],'file':target.name,'bytes':target.stat().st_size,'seconds':round(time.monotonic()-t,2),'cutout':cutout_mode,'palette':colors,'scene':scene_name,'review_required':True})
+            report.append({'id':p['id'],'name':p['name'],'article':p['article'],'category':p['category'],'template':variant(p),'facts':[{'label':n,'value':v,'source':s} for _,n,v,s in f],'file':target.name,'bytes':target.stat().st_size,'seconds':round(time.monotonic()-t,2),'cutout':cutout_mode,'palette':colors,'scene':scene_name,'review_required':True,'source_name':p.get('source_name',p['name'])})
             print(f"Rendered {p['id']} in {report[-1]['seconds']}s",flush=True)
         except Exception as exc:
             failures.append({'id':p['id'],'error':str(exc)})
@@ -123,7 +137,7 @@ with sync_playwright() as pw:
 elapsed=round(time.monotonic()-start,2)
 (out/'report.json').write_text(json.dumps({'count':len(report),'failures':failures,'seconds':elapsed,'templates':dict(Counter(r['template'] for r in report)),'cutouts':dict(Counter(r['cutout'] for r in report)),'scenes':dict(Counter(r['scene'] for r in report)),'products':report},ensure_ascii=False,indent=2))
 cards=''.join('<article><img loading="lazy" src="'+r['file']+'"><p>'+esc(r['name'])+'</p><small>'+esc(r['article'])+' · '+str(len(r['facts']))+' характеристик</small></article>' for r in report)
-(out/'index.html').write_text('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Lekratto Studio — пилот</title><style>body{font:16px system-ui;background:#fff4dc;color:#301710;padding:24px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}article{background:white;padding:12px;border-radius:12px}img{width:100%}</style><h1>Lekratto Studio — 20 товаров</h1><p>Требуется проверка. Оригиналы не изменены.</p><main>'+cards+'</main></html>')
+(out/'index.html').write_text('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Lekratto Studio — пилот</title><style>body{font:16px system-ui;background:#fff4dc;color:#301710;padding:24px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}article{background:white;padding:12px;border-radius:12px}img{width:100%}</style><h1>Lekratto Studio — каталог</h1><p>Требуется проверка. Оригиналы не изменены.</p><main>'+cards+'</main></html>')
 print(f"Rendered {len(report)} images in {elapsed}s; total bytes {sum(r['bytes'] for r in report)}")
 
 if failures: sys.exit(1)
