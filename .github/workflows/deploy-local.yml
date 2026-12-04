@@ -12,7 +12,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Validate PHP and JavaScript
@@ -38,12 +38,12 @@ jobs:
           trap 'rm -rf "$dir"' EXIT
           printf '%s\n' "$SSH_KEY" > "$dir/key"
           printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
-          remote() { ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" "$@"; }
+          remote() { timeout --kill-after=5s 120s ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -l "$SSH_USER" -- "$SSH_HOST" "$@"; }
           stage=$(remote 'umask 077; mktemp -d /home/c/ct84415/lekratto/.local-deploy.XXXXXX')
           [[ "$stage" =~ ^/home/c/ct84415/lekratto/\.local-deploy\.[a-zA-Z0-9]+$ ]]
           trap 'remote "rm -rf -- '\''$stage'\''" || true; rm -rf "$dir"' EXIT
           tar -C local -czf - templates/lekratto lekratto-preview | remote "tar -xzf - -C '$stage'"
-          remote "bash -s -- '$stage'" <<'REMOTE'
+          remote "bash -s -- '$stage'" <<'REMOTE' | tee "$dir/deploy.log"
           set -eu
           umask 022
           stage=$1
@@ -92,14 +92,21 @@ jobs:
             if [ -d "$root/local/$p" ]; then rm -rf -- "$root/local/$p"; fi
             mv "$stage/$p" "$root/local/$p"
           done
+          # Capture checksums of the actual deployed files in this same SSH session.
+          cd "$root/local/templates/lekratto/assets/photos"
+          for asset in hero-hd.webp care-hd.webp category-tabs-hd.webp category-descale-hd.webp category-milk-hd.webp category-kit-hd.webp category-filter-hd.webp category-auto-hd.webp category-portafilter-hd.webp category-oils-hd.webp category-accessories-hd.webp category-all-hd.webp product-tabs-demo-hd.webp product-descale-demo-hd.webp product-milk-demo-hd.webp product-kit-demo-hd.webp product-filter-demo-hd.webp promo-care-hd.webp promo-guide-hd.webp promo-oils-hd.webp promo-descale-hd.webp promo-milk-hd.webp; do
+            sha256sum -- "$asset" | sed 's/^/HD_SHA256 /'
+          done
           trap - ERR
           echo "Local deployment complete; backup stored outside web root"
           REMOTE
+          grep '^HD_SHA256 ' "$dir/deploy.log" | cut -d' ' -f2- > "$dir/hd.sha256"
+          test "$(wc -l < "$dir/hd.sha256")" -eq 22
           base=https://lekratto.webtm.ru
-          curl -fsS --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 --retry-max-time 240 "$base/local/lekratto-preview/" -o "$dir/preview"
+          timeout --kill-after=5s 65s curl -fsS --retry 2 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 20 --retry-max-time 60 "$base/local/lekratto-preview/" -o "$dir/preview"
           grep -q 'Предпросмотр шаблона' "$dir/preview"
           grep -q 'data-product-id=' "$dir/preview"
-          curl -fsS --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 --retry-max-time 240 "$base/local/lekratto-preview/?catalog=1" -o "$dir/catalog"
+          timeout --kill-after=5s 65s curl -fsS --retry 2 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 20 --retry-max-time 60 "$base/local/lekratto-preview/?catalog=1" -o "$dir/catalog"
           grep -q 'data-product-id=' "$dir/catalog"
           for category in 'Кофе и уход за кофемашинами' 'Кулинарные принадлежности' 'Хранение и упаковка' 'Термопосуда и товары для пикника' 'Чай и сервировка' 'Носки и аксессуары' 'Хозяйственные товары' 'Товары для дома и декор'; do
             grep -Fq "$category" "$dir/preview"
@@ -108,7 +115,7 @@ jobs:
           total=0
           for id in {900001..900008}; do
             echo "Checking storefront category: $id"
-            curl -fsS --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 --retry-max-time 240 "$base/local/lekratto-preview/?section=$id" -o "$dir/group-$id"
+            timeout --kill-after=5s 65s curl -fsS --retry 2 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 20 --retry-max-time 60 "$base/local/lekratto-preview/?section=$id" -o "$dir/group-$id"
             count=$(grep -oE 'Найдено: [0-9]+' "$dir/group-$id" | head -n1 | grep -oE '[0-9]+')
             test "$count" -gt 0
             total=$((total+count))
@@ -120,15 +127,16 @@ jobs:
 
           product=$(grep -oE 'data-product-id="[0-9]+"' "$dir/catalog" | head -n 1 | tr -cd '0-9')
           test -n "$product"
-          curl -fsS --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 --retry-max-time 240 "$base/local/lekratto-preview/?product=$product" -o "$dir/detail"
+          timeout --kill-after=5s 65s curl -fsS --retry 2 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 20 --retry-max-time 60 "$base/local/lekratto-preview/?product=$product" -o "$dir/detail"
           grep -q 'Характеристики' "$dir/detail"
-          curl -fsS --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 --retry-max-time 240 "$base/local/templates/lekratto/template_styles.css" -o /dev/null
-          curl -fsS --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 --retry-max-time 240 "$base/local/templates/lekratto/assets/store.js" -o /dev/null
+          timeout --kill-after=5s 65s curl -fsS --retry 2 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 20 --retry-max-time 60 "$base/local/templates/lekratto/template_styles.css" -o /dev/null
+          timeout --kill-after=5s 65s curl -fsS --retry 2 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 20 --retry-max-time 60 "$base/local/templates/lekratto/assets/store.js" -o /dev/null
           for asset in hero-hd care-hd category-tabs-hd category-descale-hd category-milk-hd category-kit-hd category-filter-hd category-auto-hd category-portafilter-hd category-oils-hd category-accessories-hd category-all-hd product-tabs-demo-hd product-descale-demo-hd product-milk-demo-hd product-kit-demo-hd product-filter-demo-hd promo-care-hd promo-guide-hd promo-oils-hd promo-descale-hd promo-milk-hd; do
             echo "Checking HD asset: $asset.webp"
-            curl -fsS --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 --retry-max-time 240 "$base/local/templates/lekratto/assets/photos/$asset.webp" -o "$dir/$asset.webp"
+            timeout --kill-after=5s 65s curl -fsS --retry 2 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 20 --retry-max-time 60 "$base/local/templates/lekratto/assets/photos/$asset.webp" -o "$dir/$asset.webp"
             actual=$(sha256sum "$dir/$asset.webp" | cut -d' ' -f1)
-            expected=$(remote "sha256sum '/home/c/ct84415/lekratto/public_html/local/templates/lekratto/assets/photos/$asset.webp'" | cut -d' ' -f1)
+            expected=$(awk -v name="$asset.webp" '$2==name {print $1}' "$dir/hd.sha256")
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
             [[ "$actual" == "$expected" ]]
             case "$asset" in hero-hd|care-hd|promo-*) grep -Fq "$asset.webp" "$dir/preview";; esac
             echo "HD asset available and referenced: $asset.webp"
