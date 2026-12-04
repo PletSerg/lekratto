@@ -2,6 +2,7 @@
 if (!defined('LEKRATTO_PREVIEW')) { http_response_code(404); exit; }
 require __DIR__.'/sets/lib.php';
 require __DIR__.'/storefront-titles.php';
+require __DIR__.'/brands.php';
 function lk_url($params=[]){return '/local/lekratto-preview/'.($params?'?'.http_build_query($params):'');}
 function lk_real_photo($src,$class='lk-product-image',$alt=''){
     return $src?'<img class="'.lk_e($class).'" src="'.lk_e($src).'" alt="'.lk_e($alt).'" loading="lazy" decoding="async">':'<span class="lk-muted lk-no-photo">Фото уточняется</span>';
@@ -25,8 +26,10 @@ $catalogError=false;$categories=[];$allSections=[];$products=[];$detail=null;$to
 $sectionId=max(0,(int)($_GET['section']??0));$productId=max(0,(int)($_GET['product']??0));$page=max(1,(int)($_GET['page']??1));
 $q=is_string($_GET['q']??null)?trim(substr($_GET['q'],0,200)):'';
 $setType=is_string($_GET['set_type']??null)?$_GET['set_type']:''; if(!isset(lks_types()[$setType])&&$setType!=='sets')$setType='';
+$brand=is_string($_GET['brand']??null)?$_GET['brand']:'';if(!isset(lk_brand_names()[$brand]))$brand='';
+$brandCounts=[];
 $setsReady=false;
-$browse=$setType!==''||isset($_GET['catalog'])||$sectionId||$productId||$q!=='';
+$browse=$setType!==''||$brand!==''||isset($_GET['catalog'])||$sectionId||$productId||$q!=='';
 try {
     $_SERVER['DOCUMENT_ROOT']=dirname(__DIR__,2);
     define('NO_KEEP_STATISTIC',true);
@@ -36,6 +39,7 @@ try {
     $b=CIBlock::GetList([],['TYPE'=>'lekratto_ozon','CODE'=>'ozon_670589','CHECK_PERMISSIONS'=>'N'])->Fetch();
     if (!$b) throw new RuntimeException('Catalog missing');
     $bid=(int)$b['ID'];$filter=['IBLOCK_ID'=>$bid,'CHECK_PERMISSIONS'=>'N'];
+    $brandInventory=lk_brand_inventory($bid);$brandCounts=$brandInventory['counts'];
     // Read-only demonstration of imported inactive products; never expose other blocks.
     $fields=['ID','IBLOCK_ID','IBLOCK_SECTION_ID','NAME','PREVIEW_PICTURE','DETAIL_PICTURE','DETAIL_TEXT'];
     // Flat storefront taxonomy; Ozon's original sections remain untouched.
@@ -84,6 +88,7 @@ try {
     } else {
         if ($sectionId) { $ids=$groupSections[$sectionId]??[]; if($ids) $filter+=['SECTION_ID'=>$ids,'INCLUDE_SUBSECTIONS'=>'N']; else $filter['ID']=0; }
         if($setsReady&&$setType!=='')$filter=array_merge($filter,lks_type_filter($setType));
+        if($brand!=='')$filter['ID']=$brandInventory['ids'][$brand]??[-1];
         if ($q!=='') $filter[]=['LOGIC'=>'OR','%NAME'=>$q,'%PROPERTY_OZON_OFFER_ID'=>$q];
         $total=(int)CIBlockElement::GetList([],$filter,[]);
         $pages=max(1,(int)ceil($total/24));$page=min($page,$pages);
