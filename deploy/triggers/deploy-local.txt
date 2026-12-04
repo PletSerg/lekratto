@@ -15,3 +15,4 @@ Deploy Product Titles v2 full live catalog dictionary and coverage audit
 Deploy audited Ozon brand attributes and intersect filters 2026-12-04
 Deploy homepage brand strip and sourced logo assets 2026-12-04
 Deploy additional original brand artwork and local preservation 2026-12-04
+Deploy and validate brand-photo-inventory CLI on lekratto.webtm.ru; chain photo inventory 2026-12-04
