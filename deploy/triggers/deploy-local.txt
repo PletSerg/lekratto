@@ -7,3 +7,5 @@ Deploy responsive eight-category mega menu 2026-12-04
 Deploy Lekratto Product Sets v1.0 2026-12-04
 Deploy Product Sets UNCLASSIFIED filter correction 2026-12-04
 Deploy reversible Ozon title cleanup on storefront 2026-12-04
+
+Fix duplicate TOPPITS storefront title and regression tests 2026-12-04
