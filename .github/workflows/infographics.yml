@@ -15,9 +15,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Install renderer
         run: |
-          python -m pip install playwright==1.51.0 Pillow==11.1.0
+          python --version
+          python -m pip install --only-binary=:all: playwright==1.51.0 Pillow==11.1.0
+          python -c 'from PIL import features; assert features.check("jpg") and features.check("webp")'
+          python -m py_compile local/lekratto-infographics/render.py
           python -m playwright install --with-deps chromium
           php -l local/lekratto-infographics/export.php
       - name: Export 20 products over SSH
