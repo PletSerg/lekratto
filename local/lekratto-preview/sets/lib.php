@@ -33,7 +33,14 @@ function lks_get($bid,$id){
 function lks_type($p){$t=$p['LK_PRODUCT_TYPE']??'';return isset(lks_types()[$t])?$t:'UNCLASSIFIED';}
 function lks_type_filter($type){
  if($type==='sets')return ['PROPERTY_LK_PRODUCT_TYPE'=>['MULTIPACK','BUNDLE','ASSORTMENT']];
- if($type==='UNCLASSIFIED')return [['LOGIC'=>'OR','PROPERTY_LK_PRODUCT_TYPE'=>'UNCLASSIFIED','PROPERTY_LK_PRODUCT_TYPE'=>false]];
+ // Legacy CIBlock filters cannot express two values for the same property as duplicate PHP keys.
+ // Resolve missing and explicitly unclassified products by ID, scoped to the Ozon iblock.
+ if($type==='UNCLASSIFIED'){
+  $bid=lks_block();$ids=[];
+  $rs=CIBlockElement::GetList([],lks_filter($bid),false,false,['ID','PROPERTY_LK_PRODUCT_TYPE']);
+  while($row=$rs->Fetch())if(!isset(lks_types()[$row['PROPERTY_LK_PRODUCT_TYPE_VALUE']??''])||$row['PROPERTY_LK_PRODUCT_TYPE_VALUE']==='UNCLASSIFIED')$ids[]=(int)$row['ID'];
+  return ['ID'=>$ids?:[-1]];
+ }
  return isset(lks_types()[$type])?['PROPERTY_LK_PRODUCT_TYPE'=>$type]:[];
 }
 function lks_element($bid,$id){return CIBlockElement::GetList([],lks_filter($bid)+['ID'=>$id],false,false,['ID','NAME','IBLOCK_SECTION_ID','DETAIL_TEXT','XML_ID'])->Fetch();}
