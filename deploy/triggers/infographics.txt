@@ -1,1 +1,1 @@
-Pilot v2.2: Ubuntu 24.04, Python 3.12, Chromium smoke test; 20 products; read-only
+Pilot v2.3: adaptive layout, per-product diagnostics, preserve partial outputs; 20 products; read-only
