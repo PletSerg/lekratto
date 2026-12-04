@@ -106,6 +106,14 @@ jobs:
           timeout --kill-after=5s 65s curl -fsS --retry 2 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 20 --retry-max-time 60 "$base/local/lekratto-preview/" -o "$dir/preview"
           grep -q 'Предпросмотр шаблона' "$dir/preview"
           grep -q 'data-product-id=' "$dir/preview"
+          grep -Fq 'id="lk-menu" hidden' "$dir/preview"
+          grep -Fq 'aria-controls="lk-menu"' "$dir/preview"
+          for id in {900001..900008}; do
+            grep -Fq "data-mega-category=\"$id\" href=\"/local/lekratto-preview/?section=$id\"" "$dir/preview"
+          done
+          test "$(grep -o 'data-mega-category=' "$dir/preview" | wc -l)" -eq 8
+          echo "Mega menu: eight category links and accessible trigger verified"
+
           timeout --kill-after=5s 65s curl -fsS --retry 2 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 20 --retry-max-time 60 "$base/local/lekratto-preview/?catalog=1" -o "$dir/catalog"
           grep -q 'data-product-id=' "$dir/catalog"
           for category in 'Кофе и уход за кофемашинами' 'Кулинарные принадлежности' 'Хранение и упаковка' 'Термопосуда и товары для пикника' 'Чай и сервировка' 'Носки и аксессуары' 'Хозяйственные товары' 'Товары для дома и декор'; do
