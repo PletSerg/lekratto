@@ -88,7 +88,11 @@ try {
     } else {
         if ($sectionId) { $ids=$groupSections[$sectionId]??[]; if($ids) $filter+=['SECTION_ID'=>$ids,'INCLUDE_SUBSECTIONS'=>'N']; else $filter['ID']=0; }
         if($setsReady&&$setType!=='')$filter=array_merge($filter,lks_type_filter($setType));
-        if($brand!=='')$filter['ID']=$brandInventory['ids'][$brand]??[-1];
+        if($brand!==''){
+            $brandIds=$brandInventory['ids'][$brand]??[];
+            if(isset($filter['ID']))$brandIds=array_values(array_intersect((array)$filter['ID'],$brandIds));
+            $filter['ID']=$brandIds?:[-1];
+        }
         if ($q!=='') $filter[]=['LOGIC'=>'OR','%NAME'=>$q,'%PROPERTY_OZON_OFFER_ID'=>$q];
         $total=(int)CIBlockElement::GetList([],$filter,[]);
         $pages=max(1,(int)ceil($total/24));$page=min($page,$pages);
