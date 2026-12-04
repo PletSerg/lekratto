@@ -20,6 +20,21 @@ jobs:
           set -euo pipefail
           find local/templates/lekratto local/lekratto-preview -name '*.php' -print0 | xargs -0 -n1 php -l
           node --check local/templates/lekratto/assets/store.js
+          php <<'PHP'
+          <?php
+          define('LEKRATTO_PREVIEW', true);
+          require 'local/lekratto-preview/storefront-titles.php';
+          $cases = [
+            'Бумага TOPPITS для профессиональной выпечки, 20 листов.Бумага для выпечки TOPPITS 20 листов. Пергамент профессиональный для духовки, противня и форм' => 'Бумага для выпечки TOPPITS профессиональная, 20 листов',
+            'Бумага для выпечки SATE, 60 листов (3 упаковки по 20 шт). Пергамент для духовки и противня' => 'Бумага для выпечки SATE, 60 листов (3 упаковки по 20 шт)',
+            'Рукав для запекания TOPPITS, 3 упаковки по 3 м х 31 см (9 м). Пакет, мешок для приготовления в духовке для мяса, овощей и рыбы' => 'Рукав для запекания TOPPITS, 3 упаковки по 3 м х 31 см (9 м)',
+            'Бумага для выпечки TOPPITS профессиональная, комплект 2 шт: 16 листов + рулон 8 м. Пергамент для духовки и противня' => 'Бумага для выпечки TOPPITS профессиональная, комплект 2 шт: 16 листов + рулон 8 м',
+          ];
+          foreach ($cases as $original => $expected) {
+              if (lk_storefront_name($original) !== $expected) { fwrite(STDERR, "Title regression: ".$original.PHP_EOL); exit(1); }
+          }
+          echo "Storefront title regression tests passed".PHP_EOL;
+          PHP
       - name: Deploy only owned directories with backup
         shell: bash
         env:
