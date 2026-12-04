@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   pilot:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +26,7 @@ jobs:
           python -m py_compile local/lekratto-infographics/render.py
           python -m playwright install --with-deps chromium
           php -l local/lekratto-infographics/export.php
+          python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(); page=b.new_page(); page.set_content("<h1>Renderer ready</h1>"); assert page.locator("h1").inner_text()=="Renderer ready"; b.close(); p.stop()'
       - name: Export 20 products over SSH
         shell: bash
         env:
