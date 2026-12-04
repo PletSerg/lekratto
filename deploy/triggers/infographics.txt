@@ -1,1 +1,1 @@
-Pilot: 20 real Ozon products, review only, no database writes
+Pilot v2: reference-style composition, 20 real products, no database writes
