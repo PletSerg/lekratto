@@ -9,7 +9,7 @@ def save():
     (out/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
 save()
 rate=float(os.getenv('USD_RUB_RATE','85'))
-budget=min(float(os.getenv('PREMIUM_BUDGET_USD','7')),float(os.getenv('PREMIUM_MAX_COST_RUB','60'))/rate,0.70)
+budget=min(float(os.getenv('PREMIUM_BUDGET_USD','7')),float(os.getenv('PREMIUM_MAX_COST_RUB','60'))/rate,0.70)-float(os.getenv('PREMIUM_PRIOR_USD','0'))
 assert 0<budget<=0.70
 key=os.environ['OPENAI_API_KEY'];assert key
 def call(endpoint,payload,reserve,prices):
@@ -57,16 +57,25 @@ try:
     canvas=bg.convert('RGBA');shade=Image.new('RGBA',canvas.size);d=ImageDraw.Draw(shade)
     for x in range(1200): d.line((x,0,x,1600),fill=(20,12,8,int(190*max(0,1-x/850))))
     canvas=Image.alpha_composite(canvas,shade)
-    obj.thumbnail((720,1100));x=1180-obj.width;y=1430-obj.height
+    obj.thumbnail((650,1000));x=1180-obj.width;y=1430-obj.height
     shadow=Image.new('RGBA',canvas.size);shadow.paste((0,0,0,150),(x+12,y+20,x+12+obj.width,y+20+obj.height),obj.getchannel('A'));canvas=Image.alpha_composite(canvas,shadow.filter(ImageFilter.GaussianBlur(18)));canvas.alpha_composite(obj,(x,y))
     d=ImageDraw.Draw(canvas);font='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
     def text(s,x,y,w,size,color):
-        while size>=22:
-            f=ImageFont.truetype(font,size)
-            if d.textlength(s,font=f)<=w: break
-            size-=2
-        if d.textlength(s,font=f)>w: raise RuntimeError('Text overflow')
-        d.text((x,y),s,font=f,fill=color,stroke_width=1,stroke_fill='#302018')
+        maxheight=145 if y>=300 else 175 if y>=100 else 65
+        for sz in range(size,15,-2):
+            f=ImageFont.truetype(font,sz)
+            lines=[]
+            for word in s.split():
+                if lines and d.textlength(lines[-1]+' '+word,font=f)<=w:
+                    lines[-1]+=' '+word
+                else:
+                    lines.append(word)
+            if not lines: return
+            if max(d.textlength(line,font=f) for line in lines)<=w and len(lines)*(sz+7)<=maxheight:
+                for i,line in enumerate(lines):
+                    d.text((x,y+i*(sz+7)),line,font=f,fill=color,stroke_width=1,stroke_fill='#302018')
+                return
+        raise RuntimeError('Text overflow after wrapping')
     text('УХОД ЗА КОФЕМАШИНАМИ',48,48,1100,38,'#ffffff')
     text(plan['title'].upper(),48,125,1100,100,'#ffffff')
     accent=palette(obj)['accent']
@@ -78,5 +87,5 @@ try:
     qa=vision('Review advertising card (second image) against original (first). Catalog data: '+evidence+'. Score 0-100: packaging 20, factual accuracy 20, typography 15, photorealism 10, composition 10, palette 5, textual style target 20 (large headline, dense premium coffee scene, prominent product and quantity). Return JSON score, packaging_ok boolean, facts_ok boolean, issues array. No actual style reference supplied; do not claim visual reference match.',[original,final])
     report['quality']=qa;report['status']='manual_review' if qa.get('score',0)>=90 and qa.get('packaging_ok') is True and qa.get('facts_ok') is True else 'rejected'
 finally:
-    report['estimated_rub']=round(report['estimated_usd']*rate,2);report['budget_usd']=budget;save()
+    report['prior_usd']=float(os.getenv('PREMIUM_PRIOR_USD','0'));report['cumulative_usd']=report['estimated_usd']+report['prior_usd'];report['estimated_rub']=round(report['estimated_usd']*rate,2);report['budget_usd']=budget;save()
     print(json.dumps({k:report.get(k) for k in ['status','estimated_usd','estimated_rub','budget_usd','quality']},ensure_ascii=False))
