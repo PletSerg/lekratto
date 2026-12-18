@@ -1,0 +1,39 @@
+name: Background API check
+on:
+  push:
+    paths:
+      - 'local/lekratto-background/**'
+      - '.github/workflows/background-api.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: local/lekratto-background
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python -m py_compile api.py
+      - run: |
+          python - <<'PY'
+          import api, io, tempfile
+          from pathlib import Path
+          from PIL import Image
+          api.CACHE = Path(tempfile.mkdtemp())
+          im = Image.new('RGBA', (64, 64), (20, 40, 60, 0))
+          im.paste((100, 120, 140, 255), (16, 16, 48, 48))
+          b = io.BytesIO()
+          im.save(b, format='PNG')
+          data, hit = api.process(b.getvalue())
+          assert not hit
+          assert Image.open(io.BytesIO(data)).tobytes() == im.tobytes()
+          assert api.process(b.getvalue()) == (data, True)
+          assert api.session().name() == 'birefnet-general'
+          PY
