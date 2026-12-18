@@ -1,4 +1,4 @@
-name: Background Melitta benchmark
+name: Background Melitta v1.1 benchmark
 on:
   push:
     paths:
@@ -56,5 +56,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: melitta-birefnet-benchmark
+          name: melitta-birefnet-v11
           path: output/
