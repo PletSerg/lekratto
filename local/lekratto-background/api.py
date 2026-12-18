@@ -7,16 +7,16 @@ from fastapi import FastAPI, UploadFile, File, Header, HTTPException
 from fastapi.responses import Response
 from rembg import new_session, remove
 
-VERSION = "1.0-birefnet-general"
+VERSION = "1.1-birefnet-general-lite"
 LIMIT = 20 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 25_000_000
 CACHE = Path(os.environ.get("BACKGROUND_CACHE", "/tmp/lekratto-background"))
 LOCK = threading.Lock()
-app = FastAPI(title="Lekratto Background API", version="1.0")
+app = FastAPI(title="Lekratto Background API", version="1.1")
 
 @lru_cache(maxsize=1)
 def session():
-    return new_session("birefnet-general", providers=["CPUExecutionProvider"])
+    return new_session("birefnet-general-lite", providers=["CPUExecutionProvider"])
 
 def process(raw):
     if len(raw) > LIMIT:
@@ -37,7 +37,8 @@ def process(raw):
         if original.getchannel("A").getextrema()[0] < 255:
             mask = original.getchannel("A")
         else:
-            mask = remove(rgb, session=session(), only_mask=True).convert("L")
+            from refine import product_mask
+            mask = product_mask(rgb, session())
             mask = mask.resize(original.size, Image.Resampling.LANCZOS)
             # Refine confidence extremes without filling interior holes or altering RGB.
             mask = mask.point(lambda x: 0 if x < 12 else 255 if x > 243 else x)
