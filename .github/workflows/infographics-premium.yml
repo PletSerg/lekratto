@@ -18,6 +18,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Preflight OpenAI authentication (no generation)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os, urllib.request, urllib.error
+          key=os.getenv('OPENAI_API_KEY','').strip()
+          if not key:
+              raise SystemExit('Missing OPENAI_API_KEY repository secret')
+          req=urllib.request.Request('https://api.openai.com/v1/models',headers={'Authorization':'Bearer '+key})
+          try:
+              with urllib.request.urlopen(req,timeout=30) as r:
+                  import json
+                  models={m['id'] for m in json.load(r)['data']}
+                  print('Authentication OK')
+                  for model in ('gpt-4.1-mini','gpt-image-2.6-flare'):
+                      if model not in models:
+                          raise SystemExit('Required model unavailable: '+model)
+                  print('Required models listed')
+          except urllib.error.HTTPError as e:
+              raise SystemExit('OpenAI preflight HTTP '+str(e.code))
+          PY
       - name: Install dependencies
         run: |
           pip install Pillow==11.1.0 rembg==2.0.61 onnxruntime==1.20.1 requests
