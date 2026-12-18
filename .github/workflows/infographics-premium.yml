@@ -1,0 +1,56 @@
+name: Lekratto Premium v4 pilot
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['deploy/triggers/infographics-premium.txt']
+permissions:
+  contents: read
+concurrency:
+  group: lekratto-server
+  cancel-in-progress: false
+jobs:
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          pip install Pillow==11.1.0 rembg==2.0.61 onnxruntime==1.20.1 requests
+          python -m py_compile local/lekratto-infographics/premium.py
+      - name: Export all coffee care products over SSH
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" 'php' < local/lekratto-infographics/export-coffee.php > "$RUNNER_TEMP/products.json"
+      - name: Generate one real Melitta card
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PREMIUM_BUDGET_USD: ${{ vars.PREMIUM_BUDGET_USD || '7' }}
+          PREMIUM_MAX_COST_RUB: ${{ vars.PREMIUM_MAX_COST_RUB || '60' }}
+          USD_RUB_RATE: ${{ vars.USD_RUB_RATE || '85' }}
+        run: python local/lekratto-infographics/premium.py "$RUNNER_TEMP/products.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lekratto-premium-pilot
+          path: premium-output/
+          retention-days: 14
+      - name: Clean source
+        if: always()
+        run: rm -f "$RUNNER_TEMP/products.json"
