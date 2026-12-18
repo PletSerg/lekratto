@@ -35,5 +35,5 @@ jobs:
           assert not hit
           assert Image.open(io.BytesIO(data)).tobytes() == im.tobytes()
           assert api.process(b.getvalue()) == (data, True)
-          assert api.session().name() == 'birefnet-general'
+          assert api.session().name() == 'birefnet-general-lite'
           PY
