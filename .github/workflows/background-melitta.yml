@@ -1,0 +1,60 @@
+name: Background Melitta benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/background-melitta.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: lekratto-premium-pilot
+          run-id: 50277738124
+          github-token: ${{ github.token }}
+          path: input
+      - run: pip install -r local/lekratto-background/requirements.txt
+      - run: |
+          mkdir -p output
+          PYTHONPATH=local/lekratto-background /usr/bin/time -v -o output/resources.txt python - <<'PY'
+          import api, time, json, resource, shutil
+          from pathlib import Path
+          from PIL import Image, ImageOps
+          import io
+          paths = list(Path('input').rglob('original.jpg'))
+          assert len(paths) == 1, paths
+          src = paths[0]
+          shutil.copyfile(src, 'output/original.jpg')
+          api.CACHE = Path('output-cache')
+          start = time.perf_counter()
+          api.session()
+          load = time.perf_counter()-start
+          start = time.perf_counter()
+          data, hit = api.process(src.read_bytes())
+          elapsed = time.perf_counter()-start
+          Path('output/result.png').write_bytes(data)
+          with Image.open(src) as im:
+              original = ImageOps.exif_transpose(im).convert('RGB')
+          result = Image.open(io.BytesIO(data))
+          assert original.size == result.size
+          assert original.tobytes() == result.convert('RGB').tobytes()
+          assert result.getchannel('A').getextrema()[0] == 0
+          report = dict(model=api.VERSION, load_seconds=load, processing_seconds=elapsed, peak_rss_mib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024, size=result.size, cache_hit=hit, openai_calls=0)
+          Path('output/report.json').write_text(json.dumps(report, indent=2))
+          print(json.dumps(report))
+          PY
+          cat output/resources.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: melitta-birefnet-benchmark
+          path: output/
