@@ -31,16 +31,22 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" > "$d/known_hosts"
           mkdir -p output
           timeout 120 ssh -T -i "$d/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" 'php /home/c/ct84415/lekratto/public_html/local/lekratto-preview/brand-photo-inventory.php' > inventory.txt
+          cp "$d/key" "$RUNNER_TEMP/catalog-key"
+          cp "$d/known_hosts" "$RUNNER_TEMP/catalog-known-hosts"
       - name: Select distinct catalog types and benchmark
         env:
           PYTHONPATH: local/lekratto-background
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
         run: |
           python - <<'PY'
-          import api, json, re, time, resource, requests, io
+          import api, json, re, time, resource, requests, io, subprocess, os, shlex
           from pathlib import Path
           from urllib.parse import quote
           from PIL import Image, ImageOps, ImageDraw
           rows=[json.loads(s[9:]) for s in Path('inventory.txt').read_text().splitlines() if s.startswith('LK_PHOTO ')]
+          print('Inventory rows:',len(rows),flush=True)
           patterns=[('tablets','таблет'),('descaler','декальцин|накип'),('milk cleaner','молочн'),('filter','фильтр'),('paper roll','пергамент|бумаг.*выпеч'),('bags','пакет|рукав'),('thermos','термос|термокруж'),('tea ware','чайник|заварник'),('socks','носк'),('oil','масло')]
           out=Path('output')
           api.CACHE=Path('benchmark-cache')
@@ -52,12 +58,15 @@ jobs:
               for p in candidates:
                   try:
                       url='https://lecratto.webtm.ru'+quote(p['photos'][0],safe='/')
-                      r=requests.get(url,timeout=25);r.raise_for_status()
-                      raw=r.content
+                      photo=p['photos'][0]
+                      if not photo.startswith('/upload/') or '..' in photo.split('/'): continue
+                      remote='/home/c/ct84415/lekratto/public_html'+photo
+                      raw=subprocess.check_output(['ssh','-T','-i',os.environ['RUNNER_TEMP']+'/catalog-key','-p',os.environ['SSH_PORT'],'-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='+os.environ['RUNNER_TEMP']+'/catalog-known-hosts','-o','ConnectTimeout=15','-l',os.environ['SSH_USER'],'--',os.environ['SSH_HOST'],'cat -- '+shlex.quote(remote)],timeout=30)
                       with Image.open(io.BytesIO(raw)) as im:
                           if im.width<400 or im.height<400: continue
                           original=ImageOps.exif_transpose(im).convert('RGB')
-                  except Exception:
+                  except Exception as e:
+                      print('Photo rejected',p['id'],type(e).__name__,str(e)[:160],flush=True)
                       continue
                   used.add(p['id'])
                   item.update(id=p['id'],name=p['name'],source=url)
@@ -85,6 +94,9 @@ jobs:
               (out/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
           assert len(used)==10, 'Not enough distinct catalog types'
           PY
+      - name: Remove temporary SSH credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/catalog-key" "$RUNNER_TEMP/catalog-known-hosts"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
