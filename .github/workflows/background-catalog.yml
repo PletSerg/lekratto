@@ -1,0 +1,92 @@
+name: Background catalog 10 benchmark
+on:
+  push:
+    paths: ['.github/workflows/background-catalog.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r local/lekratto-background/requirements.txt
+      - name: Read catalog photo inventory
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$d/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$d/known_hosts"
+          mkdir -p output
+          timeout 120 ssh -T -i "$d/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/known_hosts" -o ConnectTimeout=15 -l "$SSH_USER" -- "$SSH_HOST" 'php /home/c/ct84415/lekratto/public_html/local/lekratto-preview/brand-photo-inventory.php' > inventory.txt
+      - name: Select distinct catalog types and benchmark
+        env:
+          PYTHONPATH: local/lekratto-background
+        run: |
+          python - <<'PY'
+          import api, json, re, time, resource, requests, io
+          from pathlib import Path
+          from urllib.parse import quote
+          from PIL import Image, ImageOps, ImageDraw
+          rows=[json.loads(s[9:]) for s in Path('inventory.txt').read_text().splitlines() if s.startswith('LK_PHOTO ')]
+          patterns=[('tablets','таблет'),('descaler','декальцин|накип'),('milk cleaner','молочн'),('filter','фильтр'),('paper roll','пергамент|бумаг.*выпеч'),('bags','пакет|рукав'),('thermos','термос|термокруж'),('tea ware','чайник|заварник'),('socks','носк'),('oil','масло')]
+          out=Path('output')
+          api.CACHE=Path('benchmark-cache')
+          used=set()
+          report=[]
+          for kind, pattern in patterns:
+              candidates=[p for p in rows if p['id'] not in used and re.search(pattern,p['name'],re.I)]
+              item={'type':kind,'status':'missing'}
+              for p in candidates:
+                  try:
+                      url='https://lecratto.webtm.ru'+quote(p['photos'][0],safe='/')
+                      r=requests.get(url,timeout=25);r.raise_for_status()
+                      raw=r.content
+                      with Image.open(io.BytesIO(raw)) as im:
+                          if im.width<400 or im.height<400: continue
+                          original=ImageOps.exif_transpose(im).convert('RGB')
+                  except Exception:
+                      continue
+                  used.add(p['id'])
+                  item.update(id=p['id'],name=p['name'],source=url)
+                  folder=out/kind.replace(' ','-');folder.mkdir(exist_ok=True)
+                  original.save(folder/'original.jpg',quality=95)
+                  start=time.perf_counter()
+                  try:
+                      data,hit=api.process(raw)
+                      (folder/'result.png').write_bytes(data)
+                      result=Image.open(io.BytesIO(data))
+                      assert result.size==original.size and result.convert('RGB').tobytes()==original.tobytes()
+                      item.update(status='processed',size=result.size,cache_hit=hit)
+                      sheet=Image.new('RGB',(640,440),'#dddddd')
+                      for i,img in enumerate([original,result]):
+                          img=img.copy();img.thumbnail((310,410))
+                          sheet.paste(img,(i*320+(320-img.width)//2,25),img if img.mode=='RGBA' else None)
+                      ImageDraw.Draw(sheet).text((10,5),'Original                         Result',fill='black')
+                      sheet.save(folder/'comparison.jpg')
+                  except Exception as e:
+                      item.update(status='review_required',error=str(e))
+                  item.update(seconds=time.perf_counter()-start,process_peak_rss_mib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024)
+                  break
+              report.append(item)
+              print(json.dumps(item,ensure_ascii=False),flush=True)
+              (out/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          assert len(used)==10, 'Not enough distinct catalog types'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: background-catalog-10
+          path: output/
