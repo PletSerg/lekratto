@@ -63,6 +63,7 @@ jobs:
       - name: Generate one real Melitta card
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PREMIUM_PRIOR_USD: '0.0368396'
           PREMIUM_BUDGET_USD: ${{ vars.PREMIUM_BUDGET_USD || '7' }}
           PREMIUM_MAX_COST_RUB: ${{ vars.PREMIUM_MAX_COST_RUB || '60' }}
           USD_RUB_RATE: ${{ vars.USD_RUB_RATE || '85' }}
